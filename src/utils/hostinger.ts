@@ -3,6 +3,12 @@ import path from "path";
 
 const HOSTINGER_API_BASE = "https://developers.hostinger.com";
 
+export interface WordPressAdminSpec {
+  user: string;
+  email: string;
+  password: string;
+}
+
 export interface ProvisionedWordPressSite {
   domain: string;
   siteUrl: string;
@@ -10,7 +16,30 @@ export interface ProvisionedWordPressSite {
   adminUsername: string;
   adminPassword: string;
   adminEmail: string;
+  adminsCreated: Array<{ email: string; user: string; success: boolean; action: string }>;
   pluginResults: Array<{ slug: string; success: boolean; message: string }>;
+}
+
+function getConfiguredWordPressAdmins(): WordPressAdminSpec[] {
+  const raw = process.env.HOSTINGER_WP_ADMINS?.trim();
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as WordPressAdminSpec[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (a) =>
+        a &&
+        typeof a.user === "string" &&
+        typeof a.email === "string" &&
+        typeof a.password === "string" &&
+        a.user.trim() &&
+        a.email.trim() &&
+        a.password,
+    );
+  } catch {
+    console.warn("[hostinger] Invalid HOSTINGER_WP_ADMINS JSON; falling back to generated admin.");
+    return [];
+  }
 }
 
 function getHostingerConfig() {
@@ -176,7 +205,11 @@ async function provisionPluginsViaMasterRest(
   cookies: Map<string, string>,
   embedPublicKey: string,
   includeWooCommerce: boolean,
-): Promise<Array<{ slug: string; success: boolean; message: string }>> {
+  admins: WordPressAdminSpec[],
+): Promise<{
+  admins: Array<{ email: string; user: string; success: boolean; action: string }>;
+  results: Array<{ slug: string; success: boolean; message: string }>;
+}> {
   const nonceRes = await fetch(`${siteUrl}/wp-admin/admin-ajax.php?action=rest-nonce`, {
     headers: { Cookie: formatCookieHeader(cookies) },
   });
@@ -195,12 +228,14 @@ async function provisionPluginsViaMasterRest(
     body: JSON.stringify({
       license_key: embedPublicKey,
       include_woocommerce: includeWooCommerce,
+      admins,
     }),
   });
 
   const data = (await provisionRes.json()) as {
     success?: boolean;
     message?: string;
+    admins?: Array<{ email: string; user: string; success: boolean; action: string }>;
     results?: Array<{ slug: string; success: boolean; message: string }>;
   };
 
@@ -208,12 +243,15 @@ async function provisionPluginsViaMasterRest(
     throw new Error(data.message ?? `Master plugin provision failed (HTTP ${provisionRes.status}).`);
   }
 
-  return data.results ?? [];
+  return {
+    admins: data.admins ?? [],
+    results: data.results ?? [],
+  };
 }
 
 /**
  * Creates a temporary Hostinger WordPress website, installs Supercraft Master Plugin,
- * activates it with `embedPublicKey`, and installs all associated plugins.
+ * activates it with `embedPublicKey`, creates configured admins, and installs all associated plugins.
  */
 export async function provisionHostingerWordPressSite(options: {
   siteTitle: string;
@@ -222,9 +260,11 @@ export async function provisionHostingerWordPressSite(options: {
   adminEmail?: string;
 }): Promise<ProvisionedWordPressSite> {
   const { token, orderId } = getHostingerConfig();
-  const adminUsername = "supercraft_admin";
-  const adminPassword = generateStrongPassword();
-  const adminEmail = options.adminEmail || "dev.supercraft@gmail.com";
+  const configuredAdmins = getConfiguredWordPressAdmins();
+  const primaryAdmin = configuredAdmins[0];
+  const adminUsername = primaryAdmin?.user || "supercraft_admin";
+  const adminPassword = primaryAdmin?.password || generateStrongPassword();
+  const adminEmail = primaryAdmin?.email || options.adminEmail || "dev.supercraft@gmail.com";
 
   const createRes = await fetch(`${HOSTINGER_API_BASE}/api/hosting/v1/orders/${orderId}/onboardings`, {
     method: "POST",
@@ -266,12 +306,13 @@ export async function provisionHostingerWordPressSite(options: {
   const cookies = await loginToWordPressAdmin(siteUrl, adminUsername, adminPassword);
   await uploadAndActivateMasterPlugin(siteUrl, cookies);
 
-  // Activate license with embed_public_key and install all associated plugins
-  const pluginResults = await provisionPluginsViaMasterRest(
+  // Activate license with embed_public_key, create admins, and install all associated plugins
+  const provisionResult = await provisionPluginsViaMasterRest(
     siteUrl,
     cookies,
     options.embedPublicKey,
     options.includeWooCommerce,
+    configuredAdmins,
   );
 
   return {
@@ -281,6 +322,7 @@ export async function provisionHostingerWordPressSite(options: {
     adminUsername,
     adminPassword,
     adminEmail,
-    pluginResults,
+    adminsCreated: provisionResult.admins,
+    pluginResults: provisionResult.results,
   };
 }
