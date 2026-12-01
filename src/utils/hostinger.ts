@@ -235,12 +235,12 @@ export async function provisionHostingerWordPressSite(options: {
     body: JSON.stringify({
       type: "wordpress",
       wordpress: {
-        site_title: options.siteTitle,
         language: "en_US",
-        credentials: {
-          email: adminEmail,
-          login: adminUsername,
+        is_ai_builder: false,
+        admin: {
+          user: adminUsername,
           password: adminPassword,
+          email: adminEmail,
         },
       },
     }),
