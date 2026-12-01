@@ -200,6 +200,59 @@ async function uploadAndActivateMasterPlugin(
   }
 }
 
+const DEFAULT_PLUGIN_SLUGS = [
+  "elementor",
+  "all-in-one-seo-pack",
+  "skyboot-custom-icons-for-elementor",
+  "cimo-image-optimizer",
+  "instant-images",
+  "marquee-addons-for-elementor",
+  "post-duplicator",
+  "supercraft-animation-plugin",
+  "supercraft-seo",
+  "supercomponent-studio",
+  "supercraft-sitebuilder",
+  "supercraft-agent",
+  "proelements",
+];
+
+async function callProvisionRest(
+  siteUrl: string,
+  cookies: Map<string, string>,
+  restNonce: string,
+  payload: Record<string, unknown>,
+) {
+  const res = await fetch(`${siteUrl}/wp-json/scmp/v1/provision`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: formatCookieHeader(cookies),
+      "X-WP-Nonce": restNonce,
+    },
+    body: JSON.stringify(payload),
+  });
+
+  const rawText = await res.text();
+  let data: {
+    success?: boolean;
+    message?: string;
+    admins?: Array<{ email: string; user: string; success: boolean; action: string }>;
+    results?: Array<{ slug: string; success: boolean; message: string }>;
+  };
+
+  try {
+    data = JSON.parse(rawText);
+  } catch {
+    throw new Error(`Unexpected non-JSON response (HTTP ${res.status}): ${rawText.slice(0, 180)}`);
+  }
+
+  if (!res.ok || !data.success) {
+    throw new Error(data.message ?? `Master plugin provision failed (HTTP ${res.status}).`);
+  }
+
+  return data;
+}
+
 async function provisionPluginsViaMasterRest(
   siteUrl: string,
   cookies: Map<string, string>,
@@ -218,34 +271,38 @@ async function provisionPluginsViaMasterRest(
     throw new Error("Unable to acquire WordPress REST nonce for master plugin provisioning.");
   }
 
-  const provisionRes = await fetch(`${siteUrl}/wp-json/scmp/v1/provision`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Cookie: formatCookieHeader(cookies),
-      "X-WP-Nonce": restNonce,
-    },
-    body: JSON.stringify({
-      license_key: embedPublicKey,
-      include_woocommerce: includeWooCommerce,
-      admins,
-    }),
+  // Step 1: Validate license + create admins in one fast call
+  const initData = await callProvisionRest(siteUrl, cookies, restNonce, {
+    license_key: embedPublicKey,
+    admins,
+    skip_plugins: true,
   });
 
-  const data = (await provisionRes.json()) as {
-    success?: boolean;
-    message?: string;
-    admins?: Array<{ email: string; user: string; success: boolean; action: string }>;
-    results?: Array<{ slug: string; success: boolean; message: string }>;
-  };
+  // Step 2: Install & activate each plugin individually to avoid gateway timeouts
+  const slugs = includeWooCommerce
+    ? [...DEFAULT_PLUGIN_SLUGS, "woocommerce"]
+    : [...DEFAULT_PLUGIN_SLUGS];
 
-  if (!provisionRes.ok || !data.success) {
-    throw new Error(data.message ?? `Master plugin provision failed (HTTP ${provisionRes.status}).`);
+  const results: Array<{ slug: string; success: boolean; message: string }> = [];
+  for (const slug of slugs) {
+    try {
+      const stepData = await callProvisionRest(siteUrl, cookies, restNonce, {
+        skip_license_check: true,
+        plugins: [slug],
+      });
+      if (stepData.results?.length) {
+        results.push(...stepData.results);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Plugin install failed";
+      console.warn(`[hostinger] Plugin ${slug} install warning:`, msg);
+      results.push({ slug, success: false, message: msg });
+    }
   }
 
   return {
-    admins: data.admins ?? [],
-    results: data.results ?? [],
+    admins: initData.admins ?? [],
+    results,
   };
 }
 
