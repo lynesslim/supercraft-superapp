@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireApiRole } from "@/utils/auth";
-import { provisionHostingerWordPressSite } from "@/utils/hostinger";
-import { createAdminClient } from "@/utils/supabase/server";
-import { notifySupercraftWebTeamSprint } from "@/utils/whatsapp";
+import { provisionAndNotifyProject } from "@/utils/provision-project";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -29,66 +27,14 @@ export async function POST(
     // Optional JSON body
   }
 
-  const supabase = createAdminClient();
-  const { data: project, error } = await supabase
-    .from("projects")
-    .select("id, name, embed_public_key, additional_details, brief")
-    .eq("id", id)
-    .single();
-
-  if (error || !project) {
-    return NextResponse.json({ error: "Project not found." }, { status: 404 });
-  }
-
-  if (!includeWooCommerce && typeof project.brief === "string") {
-    includeWooCommerce = /Website Type:\s*ecommerce/i.test(project.brief);
-  }
-
   try {
-    const provisioned = await provisionHostingerWordPressSite({
-      siteTitle: project.name,
-      embedPublicKey: project.embed_public_key,
-      includeWooCommerce,
-    });
-
-    const wpNotes = [
-      `WP Admin: ${provisioned.wpAdminUrl}`,
-      `WP User: ${provisioned.adminUsername}`,
-      `WP Pass: ${provisioned.adminPassword}`,
-    ].join("\n");
-
-    const updatedDetails = project.additional_details
-      ? `${wpNotes}\n${project.additional_details}`
-      : wpNotes;
-
-    await supabase
-      .from("projects")
-      .update({
-        staging_base_url: provisioned.siteUrl,
-        additional_details: updatedDetails,
-      })
-      .eq("id", project.id);
-
-    const websiteTypeLabel = includeWooCommerce ? "E-commerce Store" : "Company / Service Site";
-    try {
-      await notifySupercraftWebTeamSprint({
-        companyName: project.name,
-        websiteType: websiteTypeLabel,
-        siteUrl: provisioned.siteUrl,
-      });
-    } catch (waErr) {
-      console.warn("[projects/provision] WhatsApp team notification failed:", waErr);
-    }
-
-    return NextResponse.json({
-      success: true,
-      projectId: project.id,
-      siteUrl: provisioned.siteUrl,
-      wpAdminUrl: provisioned.wpAdminUrl,
-      pluginResults: provisioned.pluginResults,
-    });
+    const result = await provisionAndNotifyProject(id, { includeWooCommerce });
+    return NextResponse.json({ success: true, ...result });
   } catch (err) {
     const message = err instanceof Error ? err.message : "WordPress provisioning failed.";
+    if (message === "Project not found.") {
+      return NextResponse.json({ error: message }, { status: 404 });
+    }
     console.error("[projects/provision] Error:", message);
     return NextResponse.json({ error: message }, { status: 500 });
   }
