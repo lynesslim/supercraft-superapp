@@ -1,6 +1,6 @@
 "use client";
 
-import { FlaskConical, LayoutDashboard, LogOut, Network, Sparkles, Layers, PhoneCall } from "lucide-react";
+import { Bot, FlaskConical, Hammer, Image as ImageIcon, LayoutDashboard, LogOut, Network, Sparkles, Layers, PhoneCall } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -30,9 +30,24 @@ const navItems = [
     icon: Sparkles,
   },
   {
+    href: "/sitebuilder",
+    label: "SiteBuilder",
+    icon: Hammer,
+  },
+  {
+    href: "/sitebuilder-image-lab",
+    label: "Image Lab",
+    icon: ImageIcon,
+  },
+  {
     href: "/sitebuilder-playground",
     label: "SiteBuilder Lab",
     icon: Layers,
+  },
+  {
+    href: "/sitebuilder-claude-lab",
+    label: "Claude Harness",
+    icon: Bot,
   },
   {
     href: "/playground",
@@ -51,8 +66,9 @@ export default function AppShell({ auth, children }: { auth: AuthContext | null;
   const pathname = usePathname();
   const isCanvas = pathname === "/canvas" || pathname.startsWith("/canvas/");
   const isLogin = pathname === "/login";
+  const isOnboarding = pathname === "/onboarding" || pathname.startsWith("/onboarding/");
 
-  if (isCanvas || isLogin) {
+  if (isCanvas || isLogin || isOnboarding) {
     return children;
   }
 

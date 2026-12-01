@@ -26,6 +26,7 @@ export type DashboardProject = {
   embedPublicKey: string;
   id: string;
   industry?: string;
+  label?: string;
   latestSitemap?: SitemapRow;
   name: string;
   pageCount: number;
@@ -123,6 +124,7 @@ async function getDashboardProjects() {
       embedPublicKey: project.embed_public_key?.trim() || "Not generated",
       id: project.id,
       industry: getText(project, ["industry", "business_industry", "category"]) ?? context?.industry,
+      label: getText(project, ["label"]),
       latestSitemap,
       name: project.name?.trim() || "Untitled project",
       pageCount: countSitemapPages(latestSitemap?.nodes),

@@ -48,6 +48,7 @@ function includesSearch(project: DashboardProject, query: string) {
 
   const haystack = [
     project.name,
+    project.label,
     project.industry,
     project.summary,
     project.usp,
@@ -538,16 +539,23 @@ export default function DashboardClient({
                   tabIndex={0}
                 >
                   <td className="max-w-[280px] px-4 py-4">
-                    <Link
-                      className="font-semibold text-[#f3f4ec] transition hover:text-[#c8db5a]"
-                      href={`/projects/${project.id}`}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setOpeningHref(`/projects/${project.id}`);
-                      }}
-                    >
-                      {project.name}
-                    </Link>
+                    <div className="flex items-center gap-2">
+                      <Link
+                        className="truncate font-semibold text-[#f3f4ec] transition hover:text-[#c8db5a]"
+                        href={`/projects/${project.id}`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setOpeningHref(`/projects/${project.id}`);
+                        }}
+                      >
+                        {project.name}
+                      </Link>
+                      {project.label ? (
+                        <span className="inline-flex shrink-0 items-center rounded-full border border-[#a3b840]/35 bg-[#a3b840]/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#c8db5a]">
+                          {project.label}
+                        </span>
+                      ) : null}
+                    </div>
                     <p className="mt-1 truncate text-xs text-white/40">
                       {project.summary ?? project.usp ?? "No project summary yet"}
                     </p>

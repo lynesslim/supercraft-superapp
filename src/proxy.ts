@@ -11,6 +11,8 @@ const PUBLIC_PATHS = new Set([
 function isPublicPath(pathname: string) {
   return (
     PUBLIC_PATHS.has(pathname) ||
+    pathname === "/onboarding" ||
+    pathname.startsWith("/onboarding/") ||
     pathname.startsWith("/sales-sop") ||
     pathname.startsWith("/_next") ||
     pathname.startsWith("/favicon") ||
