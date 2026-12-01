@@ -248,6 +248,22 @@ export async function POST(request: Request) {
       }
 
       if (data?.id || projectData?.id || driveFolderUrl) {
+        if (projectData?.id && process.env.HOSTINGER_API_TOKEN) {
+          const provisionUrl = new URL(`/api/projects/${projectData.id}/provision`, request.url);
+          void fetch(provisionUrl.toString(), {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-provision-secret": process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "",
+            },
+            body: JSON.stringify({
+              includeWooCommerce: body.websiteType === "ecommerce",
+            }),
+          }).catch((provErr) => {
+            console.warn("[onboarding/submit] Hostinger provision trigger failed:", provErr);
+          });
+        }
+
         return NextResponse.json({
           id: data?.id ?? fallbackId,
           projectId: projectData?.id ?? null,

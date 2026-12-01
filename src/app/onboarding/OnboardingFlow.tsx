@@ -19,6 +19,7 @@ import {
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import PageBreaker from "./components/PageBreaker";
+import ConfettiBurst from "./components/ConfettiBurst";
 import TinderSwipeDeck from "./components/TinderSwipeDeck";
 import VibeSliders from "./components/VibeSliders";
 import { INDUSTRIES, WEBSITE_REFERENCES, getMatchedReferences } from "./data/references";
@@ -89,12 +90,20 @@ const STEPS: StepId[] = [
 
 const QUESTION_STEPS = STEPS.filter((s) => s.startsWith("q"));
 
-const PRIMARY_GOALS = [
+const NON_ECOMMERCE_GOALS = [
   { id: "Book a call / consultation", label: "Book a call / consultation" },
   { id: "Request a quote", label: "Request a quote" },
   { id: "Message on WhatsApp", label: "Message on WhatsApp" },
-  { id: "Buy products online", label: "Buy products online" },
   { id: "Showcase portfolio & credibility", label: "Showcase portfolio & credibility" },
+  { id: "Capture leads / newsletter signups", label: "Capture leads / newsletter signups" },
+];
+
+const ECOMMERCE_GOALS = [
+  { id: "Direct online checkout (Add to Cart & Pay)", label: "Direct online checkout (Add to Cart & Pay)" },
+  { id: "Bulk / wholesale orders & inquiries", label: "Bulk / wholesale orders & inquiries" },
+  { id: "Browse catalog & order via WhatsApp", label: "Browse catalog & order via WhatsApp" },
+  { id: "Subscriptions / recurring orders", label: "Subscriptions / recurring orders" },
+  { id: "Product launches & seasonal drops", label: "Product launches & seasonal drops" },
 ];
 
 const INTEGRATIONS = [
@@ -327,65 +336,32 @@ export default function OnboardingFlow() {
   };
 
   if (isComplete) {
-    const likedStyles = WEBSITE_REFERENCES.filter((r) => data.likedReferenceIds.includes(r.id));
     return (
-      <div className="min-h-screen bg-[#111310] text-[#e8eae0] flex flex-col items-center justify-center px-4 py-12">
-        <div className="motion-pop w-full max-w-xl rounded-3xl border border-white/10 bg-[#171914] p-7 shadow-2xl shadow-black/50 sm:p-10">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#a3b840] text-[#111310] shadow-lg shadow-[#a3b840]/20">
-            <CheckCircle2 size={32} />
+      <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-[#111310] px-4 py-12 text-[#e8eae0]">
+        <ConfettiBurst variant="celebration" />
+
+        <div className="pointer-events-none fixed inset-0 overflow-hidden">
+          <div className="absolute left-1/2 top-1/2 h-[420px] w-[420px] -translate-x-1/2 -translate-y-1/2 animate-pulse rounded-full bg-[#a3b840]/12 blur-[130px]" />
+        </div>
+
+        <div className="motion-pop relative z-10 w-full max-w-xl rounded-3xl border border-white/10 bg-[#171914] p-8 text-center shadow-2xl shadow-black/50 sm:p-12">
+          <div className="relative mx-auto flex h-24 w-24 items-center justify-center">
+            <span className="absolute inset-0 animate-ping rounded-full bg-[#a3b840]/20 [animation-duration:2.2s]" />
+            <span className="absolute inset-2 animate-pulse rounded-full border border-[#a3b840]/35 bg-[#a3b840]/10" />
+            <div className="relative flex h-16 w-16 items-center justify-center rounded-full bg-[#a3b840] text-[#111310] shadow-lg shadow-[#a3b840]/25">
+              <CheckCircle2 size={34} />
+            </div>
           </div>
 
-          <p className="mt-5 text-center text-xs font-bold uppercase tracking-[0.2em] text-[#a3b840]">
+          <p className="mt-6 text-xs font-bold uppercase tracking-[0.2em] text-[#a3b840]">
             Onboarding Complete
           </p>
-          <h1 className="mt-2 text-center text-2xl font-bold tracking-tight text-[#f3f4ec] sm:text-3xl">
+          <h1 className="mt-3 text-2xl font-bold tracking-tight text-[#f3f4ec] sm:text-4xl">
             We&apos;ve got everything for {data.companyName}!
           </h1>
-          <p className="mt-2 text-center text-sm text-white/60">
+          <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-white/60 sm:text-base">
             No long proposals needed — our team is already reviewing your brief and style preferences to craft your website.
           </p>
-
-          <div className="mt-6 space-y-3 rounded-2xl border border-white/8 bg-[#111310] p-4 text-xs sm:text-sm">
-            <div className="flex justify-between gap-4">
-              <span className="text-white/45">Reference ID</span>
-              <span className="font-mono font-semibold text-[#c8db5a]">{submissionId}</span>
-            </div>
-            <div className="flex justify-between gap-4">
-              <span className="text-white/45">Website Type</span>
-              <span className="font-medium text-white">
-                {data.websiteType === "ecommerce" ? "E-commerce Store" : "Company / Service Website"}
-              </span>
-            </div>
-            <div className="flex justify-between gap-4">
-              <span className="text-white/45">Styles Liked</span>
-              <span className="font-medium text-white">
-                {likedStyles.length > 0 ? likedStyles.map((s) => s.title).join(", ") : "Open to studio direction"}
-              </span>
-            </div>
-            <div className="flex justify-between gap-4">
-              <span className="text-white/45">Domain</span>
-              <span className="font-medium text-white">
-                {data.ownsDomain
-                  ? data.existingDomain
-                  : data.suggestDomain
-                    ? "Studio to suggest"
-                    : data.domainChoices.filter(Boolean).join(", ") || "Pending"}
-              </span>
-            </div>
-          </div>
-
-          <button
-            className="mt-7 w-full rounded-xl border border-white/12 py-3 text-xs font-semibold text-white/65 transition hover:border-[#a3b840]/40 hover:text-[#c8db5a]"
-            onClick={() => {
-              setData(INITIAL_DATA);
-              setStepIndex(0);
-              setIsComplete(false);
-              setSubmissionId(null);
-            }}
-            type="button"
-          >
-            Start another onboarding
-          </button>
         </div>
       </div>
     );
@@ -744,7 +720,15 @@ export default function OnboardingFlow() {
                       ? "border-[#a3b840] bg-[#a3b840]/15"
                       : "border-white/10 bg-[#171914] hover:border-white/25"
                   }`}
-                  onClick={() => setData((prev) => ({ ...prev, websiteType: "non-ecommerce" }))}
+                  onClick={() =>
+                    setData((prev) => ({
+                      ...prev,
+                      websiteType: "non-ecommerce",
+                      primaryGoal: NON_ECOMMERCE_GOALS.some((g) => g.id === prev.primaryGoal)
+                        ? prev.primaryGoal
+                        : "",
+                    }))
+                  }
                   type="button"
                 >
                   <p className="text-base font-semibold text-[#f3f4ec]">Company / Service Site</p>
@@ -759,7 +743,15 @@ export default function OnboardingFlow() {
                       ? "border-[#a3b840] bg-[#a3b840]/15"
                       : "border-white/10 bg-[#171914] hover:border-white/25"
                   }`}
-                  onClick={() => setData((prev) => ({ ...prev, websiteType: "ecommerce" }))}
+                  onClick={() =>
+                    setData((prev) => ({
+                      ...prev,
+                      websiteType: "ecommerce",
+                      primaryGoal: ECOMMERCE_GOALS.some((g) => g.id === prev.primaryGoal)
+                        ? prev.primaryGoal
+                        : "",
+                    }))
+                  }
                   type="button"
                 >
                   <p className="text-base font-semibold text-[#f3f4ec]">E-commerce Store</p>
@@ -772,25 +764,33 @@ export default function OnboardingFlow() {
               <p className="mt-6 text-xs font-bold uppercase tracking-[0.15em] text-white/55">
                 #1 Action you want visitors to take
               </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {PRIMARY_GOALS.map((goal) => {
-                  const selected = data.primaryGoal === goal.id;
-                  return (
-                    <button
-                      key={goal.id}
-                      className={`rounded-full border px-4 py-2 text-xs font-semibold transition ${
-                        selected
-                          ? "border-[#a3b840] bg-[#a3b840] text-[#111310]"
-                          : "border-white/12 bg-[#171914] text-white/70 hover:border-white/30"
-                      }`}
-                      onClick={() => setData((prev) => ({ ...prev, primaryGoal: goal.id }))}
-                      type="button"
-                    >
-                      {goal.label}
-                    </button>
-                  );
-                })}
-              </div>
+              {!data.websiteType ? (
+                <p className="mt-3 text-xs text-white/40">
+                  Select a website type above to see tailored visitor actions.
+                </p>
+              ) : (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {(data.websiteType === "ecommerce" ? ECOMMERCE_GOALS : NON_ECOMMERCE_GOALS).map(
+                    (goal) => {
+                      const selected = data.primaryGoal === goal.id;
+                      return (
+                        <button
+                          key={goal.id}
+                          className={`rounded-full border px-4 py-2 text-xs font-semibold transition ${
+                            selected
+                              ? "border-[#a3b840] bg-[#a3b840] text-[#111310]"
+                              : "border-white/12 bg-[#171914] text-white/70 hover:border-white/30"
+                          }`}
+                          onClick={() => setData((prev) => ({ ...prev, primaryGoal: goal.id }))}
+                          type="button"
+                        >
+                          {goal.label}
+                        </button>
+                      );
+                    },
+                  )}
+                </div>
+              )}
             </div>
           )}
 
