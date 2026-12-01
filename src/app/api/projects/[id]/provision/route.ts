@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireApiRole } from "@/utils/auth";
 import { provisionHostingerWordPressSite } from "@/utils/hostinger";
 import { createAdminClient } from "@/utils/supabase/server";
+import { notifySupercraftWebTeamSprint } from "@/utils/whatsapp";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -67,6 +68,17 @@ export async function POST(
         additional_details: updatedDetails,
       })
       .eq("id", project.id);
+
+    const websiteTypeLabel = includeWooCommerce ? "E-commerce Store" : "Company / Service Site";
+    try {
+      await notifySupercraftWebTeamSprint({
+        companyName: project.name,
+        websiteType: websiteTypeLabel,
+        siteUrl: provisioned.siteUrl,
+      });
+    } catch (waErr) {
+      console.warn("[projects/provision] WhatsApp team notification failed:", waErr);
+    }
 
     return NextResponse.json({
       success: true,
