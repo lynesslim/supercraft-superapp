@@ -17,13 +17,18 @@ import {
   Upload,
 } from "lucide-react";
 import Image from "next/image";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PageBreaker from "./components/PageBreaker";
 import ConfettiBurst from "./components/ConfettiBurst";
 import TinderSwipeDeck from "./components/TinderSwipeDeck";
 import VibeSliders from "./components/VibeSliders";
 import { INDUSTRIES, WEBSITE_REFERENCES, getMatchedReferences } from "./data/references";
-import type { OnboardingData, UploadedMaterial } from "./types";
+import type {
+  LikedReferenceSnapshot,
+  OnboardingData,
+  UploadedMaterial,
+  WebsiteReferenceItem,
+} from "./types";
 
 const STORAGE_KEY = "supercraft_waas_onboarding_draft_v1";
 
@@ -115,6 +120,14 @@ const INTEGRATIONS = [
   "Multi-language",
 ];
 
+const SUBMIT_STATUS_STEPS = [
+  "Saving your brand brief...",
+  "Packaging your design references...",
+  "Generating your onboarding PDF...",
+  "Setting up your project workspace...",
+  "Finalizing everything for our design team...",
+];
+
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
@@ -127,7 +140,32 @@ export default function OnboardingFlow() {
   const [isComplete, setIsComplete] = useState(false);
   const [submissionId, setSubmissionId] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitProgress, setSubmitProgress] = useState(0);
+  const [submitStatusIdx, setSubmitStatusIdx] = useState(0);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isSubmitting) {
+      setSubmitProgress(0);
+      setSubmitStatusIdx(0);
+      return;
+    }
+    setSubmitProgress(14);
+    const progressTimer = window.setInterval(() => {
+      setSubmitProgress((prev) => {
+        if (prev >= 92) return prev;
+        const step = prev < 50 ? 7 : prev < 75 ? 4 : 1.5;
+        return Math.min(92, Number((prev + step).toFixed(1)));
+      });
+    }, 450);
+    const statusTimer = window.setInterval(() => {
+      setSubmitStatusIdx((prev) => Math.min(SUBMIT_STATUS_STEPS.length - 1, prev + 1));
+    }, 1900);
+    return () => {
+      window.clearInterval(progressTimer);
+      window.clearInterval(statusTimer);
+    };
+  }, [isSubmitting]);
   const [transitionKey, setTransitionKey] = useState(0);
   const [hydrated, setHydrated] = useState(false);
 
@@ -178,6 +216,118 @@ export default function OnboardingFlow() {
     () => getMatchedReferences(data.industry),
     [data.industry],
   );
+
+  // Dynamic Pinterest + Dribbble design references with swipe-at-8 prefetching
+  const [dynamicRefs, setDynamicRefs] = useState<WebsiteReferenceItem[]>([]);
+  const [refsLoading, setRefsLoading] = useState(false);
+  const [refsLoadingMore, setRefsLoadingMore] = useState(false);
+  const [refsHasMore, setRefsHasMore] = useState(false);
+  const fetchedQueryKeyRef = useRef<string>("");
+  const loadingMoreRef = useRef(false);
+
+  const refsQueryKey = `${data.industry}::${data.industryDetails.trim().toLowerCase()}`;
+  const shouldPrefetchRefs = stepIndex >= 2;
+
+  // Prefetch initial 10 references right after Q2 (Industry) so Q8 opens instantaneously
+  useEffect(() => {
+    if (!hydrated || !shouldPrefetchRefs) return;
+    if (!data.industry && !data.industryDetails.trim()) return;
+    if (fetchedQueryKeyRef.current === refsQueryKey) return;
+
+    let cancelled = false;
+    fetchedQueryKeyRef.current = refsQueryKey;
+    setRefsLoading(true);
+    setDynamicRefs([]);
+    setRefsHasMore(false);
+
+    const params = new URLSearchParams({
+      industry: data.industry || "",
+      details: data.industryDetails.trim(),
+      offset: "0",
+      limit: "10",
+    });
+
+    fetch(`/api/onboarding/references?${params.toString()}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { items?: WebsiteReferenceItem[]; hasMore?: boolean } | null) => {
+        if (cancelled) return;
+        if (json && Array.isArray(json.items) && json.items.length > 0) {
+          setDynamicRefs(json.items);
+          setRefsHasMore(Boolean(json.hasMore));
+        } else {
+          setDynamicRefs([]);
+          setRefsHasMore(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setDynamicRefs([]);
+          setRefsHasMore(false);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setRefsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+      if (fetchedQueryKeyRef.current === refsQueryKey) {
+        fetchedQueryKeyRef.current = "";
+      }
+    };
+  }, [data.industry, data.industryDetails, hydrated, refsQueryKey, shouldPrefetchRefs]);
+
+  // When user reaches card #8 (2 remaining in current batch), silently prefetch next 10
+  useEffect(() => {
+    if (currentStep !== "q8-tinder") return;
+    if (!refsHasMore || loadingMoreRef.current || refsLoading || dynamicRefs.length === 0) return;
+
+    const decidedCount = data.likedReferenceIds.length + data.passedReferenceIds.length;
+    if (decidedCount < dynamicRefs.length - 2) return;
+
+    loadingMoreRef.current = true;
+    setRefsLoadingMore(true);
+
+    const params = new URLSearchParams({
+      industry: data.industry || "",
+      details: data.industryDetails.trim(),
+      offset: String(dynamicRefs.length),
+      limit: "10",
+    });
+
+    fetch(`/api/onboarding/references?${params.toString()}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { items?: WebsiteReferenceItem[]; hasMore?: boolean } | null) => {
+        if (json && Array.isArray(json.items) && json.items.length > 0) {
+          setDynamicRefs((prev) => {
+            const existing = new Set(prev.map((item) => item.id));
+            const fresh = json.items!.filter((item) => !existing.has(item.id));
+            return [...prev, ...fresh];
+          });
+          setRefsHasMore(Boolean(json.hasMore));
+        } else {
+          setRefsHasMore(false);
+        }
+      })
+      .catch(() => {
+        setRefsHasMore(false);
+      })
+      .finally(() => {
+        loadingMoreRef.current = false;
+        setRefsLoadingMore(false);
+      });
+  }, [
+    currentStep,
+    data.industry,
+    data.industryDetails,
+    data.likedReferenceIds.length,
+    data.passedReferenceIds.length,
+    dynamicRefs.length,
+    refsHasMore,
+    refsLoading,
+  ]);
+
+  const activeReferenceCards = dynamicRefs.length > 0 ? dynamicRefs : matchedReferences;
 
   const hasUploadedMaterials =
     data.uploadedFiles.length > 0 || data.materialsLink.trim().length > 0;
@@ -938,14 +1088,42 @@ export default function OnboardingFlow() {
               </div>
 
               <TinderSwipeDeck
-                cards={matchedReferences}
+                cards={activeReferenceCards}
+                hasMore={refsHasMore}
                 likedIds={data.likedReferenceIds}
+                loading={refsLoading && dynamicRefs.length === 0}
+                loadingMore={refsLoadingMore}
                 onChange={(likedIds, passedIds) =>
-                  setData((prev) => ({
-                    ...prev,
-                    likedReferenceIds: likedIds,
-                    passedReferenceIds: passedIds,
-                  }))
+                  setData((prev) => {
+                    const prevById = new Map(
+                      (prev.likedReferences ?? []).map((item) => [item.id, item]),
+                    );
+                    const deckById = new Map(
+                      activeReferenceCards.map((item) => [item.id, item]),
+                    );
+                    const likedReferences: LikedReferenceSnapshot[] = likedIds
+                      .map((id) => {
+                        const card = deckById.get(id);
+                        if (card) {
+                          return {
+                            id: card.id,
+                            title: card.title,
+                            imageUrl: card.imageUrl,
+                            source: card.source,
+                            sourceUrl: card.sourceUrl,
+                          };
+                        }
+                        return prevById.get(id) ?? null;
+                      })
+                      .filter((x): x is LikedReferenceSnapshot => Boolean(x));
+
+                    return {
+                      ...prev,
+                      likedReferenceIds: likedIds,
+                      likedReferences,
+                      passedReferenceIds: passedIds,
+                    };
+                  })
                 }
                 passedIds={data.passedReferenceIds}
               />
@@ -1043,23 +1221,28 @@ export default function OnboardingFlow() {
                 )}
               </div>
 
-              <div className="mt-6 rounded-2xl border border-white/8 bg-[#171914]/60 p-4">
-                <label className="block text-xs font-medium text-white/60">
-                  Where should we send your staging preview? (Email or WhatsApp)
-                </label>
-                <input
-                  className="mt-2 w-full rounded-xl border border-white/10 bg-[#111310] px-3.5 py-2.5 text-sm text-white placeholder:text-white/30 focus:border-[#a3b840] focus:outline-none"
-                  onChange={(e) =>
-                    setData((prev) => ({ ...prev, contactChannel: e.target.value }))
-                  }
-                  placeholder="e.g. alex@company.com or +60 12-345 6789"
-                  type="text"
-                  value={data.contactChannel}
-                />
-              </div>
-
               {submitError && (
                 <p className="mt-3 text-xs font-medium text-rose-400">{submitError}</p>
+              )}
+
+              {isSubmitting && (
+                <div className="mt-6 rounded-2xl border border-[#a3b840]/25 bg-[#171914] p-4">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="flex items-center gap-2 font-medium text-[#d4e37b]">
+                      <Loader2 className="animate-spin text-[#a3b840]" size={14} />
+                      {SUBMIT_STATUS_STEPS[submitStatusIdx]}
+                    </span>
+                    <span className="font-mono text-[11px] text-white/55">
+                      {Math.round(submitProgress)}%
+                    </span>
+                  </div>
+                  <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className="h-full rounded-full bg-[#a3b840] transition-all duration-300 ease-out"
+                      style={{ width: `${submitProgress}%` }}
+                    />
+                  </div>
+                </div>
               )}
             </div>
           )}

@@ -46,7 +46,12 @@ function buildAdditionalDetails(body: Partial<OnboardingData>) {
   if (body.integrations?.length) {
     parts.push(`Integrations: ${body.integrations.join(", ")}`);
   }
-  if (body.likedReferenceIds?.length) {
+  if (body.likedReferences?.length) {
+    const likedSummary = body.likedReferences
+      .map((r) => (r.sourceUrl ? `${r.title} (${r.sourceUrl})` : r.title))
+      .join("; ");
+    parts.push(`Liked Design References: ${likedSummary}`);
+  } else if (body.likedReferenceIds?.length) {
     parts.push(`Liked Reference IDs: ${body.likedReferenceIds.join(", ")}`);
   }
   if (body.referenceLinks?.length) {
@@ -67,13 +72,39 @@ function parseDataUrl(dataUrl: string): { mimeType: string; buffer: Buffer } | n
   };
 }
 
+function cleanPathname(rawPath: string): string {
+  if (rawPath.startsWith("http://") || rawPath.startsWith("https://")) {
+    try {
+      return new URL(rawPath).pathname;
+    } catch {
+      return rawPath.split(/[?#]/)[0] || rawPath;
+    }
+  }
+  return rawPath.split(/[?#]/)[0] || rawPath;
+}
+
 function mimeTypeFromPath(filePath: string): string {
-  const ext = path.extname(filePath).toLowerCase();
+  const ext = path.extname(cleanPathname(filePath)).toLowerCase();
   if (ext === ".png") return "image/png";
   if (ext === ".jpg" || ext === ".jpeg") return "image/jpeg";
   if (ext === ".webp") return "image/webp";
+  if (ext === ".gif") return "image/gif";
   if (ext === ".svg") return "image/svg+xml";
   return "application/octet-stream";
+}
+
+function extensionForImage(mimeType: string, imageUrl: string): string {
+  const bareMime = mimeType.split(";")[0].trim().toLowerCase();
+  if (bareMime === "image/jpeg" || bareMime === "image/jpg") return ".jpg";
+  if (bareMime === "image/png") return ".png";
+  if (bareMime === "image/webp") return ".webp";
+  if (bareMime === "image/gif") return ".gif";
+  if (bareMime === "image/svg+xml") return ".svg";
+  const urlExt = path.extname(cleanPathname(imageUrl)).toLowerCase();
+  if ([".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"].includes(urlExt)) {
+    return urlExt === ".jpeg" ? ".jpg" : urlExt;
+  }
+  return ".png";
 }
 
 async function syncOnboardingToGoogleDrive(
@@ -98,39 +129,53 @@ async function syncOnboardingToGoogleDrive(
     parentFolderId: folder.id,
   });
 
-  // Upload selected reference images if available
-  const likedRefs = (body.likedReferenceIds ?? [])
-    .map((id) => WEBSITE_REFERENCES.find((r) => r.id === id))
-    .filter((r): r is NonNullable<typeof r> => Boolean(r && r.imageUrl));
+  // Upload selected reference images (dynamic SerpAPI refs + static catalog)
+  const likedRefsMap = new Map<string, { title: string; imageUrl: string }>();
+  for (const r of body.likedReferences ?? []) {
+    if (r && r.id && r.imageUrl) {
+      likedRefsMap.set(r.id, { title: r.title || r.id, imageUrl: r.imageUrl });
+    }
+  }
+  for (const id of body.likedReferenceIds ?? []) {
+    if (likedRefsMap.has(id)) continue;
+    const found = WEBSITE_REFERENCES.find((r) => r.id === id);
+    if (found?.imageUrl) {
+      likedRefsMap.set(id, { title: found.title, imageUrl: found.imageUrl });
+    }
+  }
+  const likedRefs = Array.from(likedRefsMap.values());
 
   if (likedRefs.length > 0) {
     const refsFolder = await createDriveFolder(accessToken, "Selected References", folder.id);
-    for (const ref of likedRefs) {
-      try {
-        const imageUrl = ref.imageUrl!;
-        let buffer: Buffer;
-        let mimeType = mimeTypeFromPath(imageUrl);
-        if (imageUrl.startsWith("http://") || imageUrl.startsWith("https://")) {
-          const res = await fetch(imageUrl);
-          if (!res.ok) continue;
-          mimeType = res.headers.get("content-type") || mimeType;
-          buffer = Buffer.from(await res.arrayBuffer());
-        } else {
-          const localPath = path.join(process.cwd(), "public", imageUrl.replace(/^\/+/, ""));
-          buffer = await readFile(localPath);
+    await Promise.all(
+      likedRefs.map(async (ref, idx) => {
+        try {
+          const imageUrl = ref.imageUrl!;
+          let buffer: Buffer;
+          let mimeType = mimeTypeFromPath(imageUrl);
+          if (imageUrl.startsWith("http://") || imageUrl.startsWith("https://")) {
+            const res = await fetch(imageUrl, { signal: AbortSignal.timeout(8000) });
+            if (!res.ok) return;
+            mimeType = res.headers.get("content-type") || mimeType;
+            buffer = Buffer.from(await res.arrayBuffer());
+          } else {
+            const localPath = path.join(process.cwd(), "public", imageUrl.replace(/^\/+/, ""));
+            buffer = await readFile(localPath);
+          }
+          const ext = extensionForImage(mimeType, imageUrl);
+          const safeTitle = ref.title.replace(/[\\/:*?"<>|]+/g, "-").slice(0, 70).trim() || `Reference-${idx + 1}`;
+          const refFileName = `${String(idx + 1).padStart(2, "0")} - ${safeTitle}${ext}`;
+          await uploadFileToDrive(accessToken, {
+            name: refFileName,
+            mimeType: mimeType.split(";")[0].trim(),
+            data: buffer,
+            parentFolderId: refsFolder.id,
+          });
+        } catch (refErr) {
+          console.warn("[onboarding/submit] Skipped reference upload:", refErr);
         }
-        const ext = path.extname(imageUrl) || ".png";
-        const refFileName = `${ref.title.replace(/[\\/:*?"<>|]+/g, "-")}${ext}`;
-        await uploadFileToDrive(accessToken, {
-          name: refFileName,
-          mimeType,
-          data: buffer,
-          parentFolderId: refsFolder.id,
-        });
-      } catch (refErr) {
-        console.warn("[onboarding/submit] Skipped reference upload:", refErr);
-      }
-    }
+      }),
+    );
   }
 
   // Upload any client-attached materials (Step 4)

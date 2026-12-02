@@ -1,6 +1,6 @@
 "use client";
 
-import { Heart, RotateCcw, Sparkles, X } from "lucide-react";
+import { Heart, Loader2, RotateCcw, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { WebsiteReferenceItem } from "../types";
 
@@ -10,12 +10,20 @@ interface TinderSwipeDeckProps {
   passedIds: string[];
   onChange: (likedIds: string[], passedIds: string[]) => void;
   onComplete?: () => void;
+  loading?: boolean;
+  hasMore?: boolean;
+  loadingMore?: boolean;
 }
 
 function WebsiteMockupPreview({ item }: { item: WebsiteReferenceItem }) {
-  const { preview, imageUrl, title } = item;
+  const { preview, imageUrl, thumbnailUrl, title } = item;
+  const [activeSrc, setActiveSrc] = useState<string | null>(imageUrl || thumbnailUrl || null);
 
-  if (imageUrl) {
+  useEffect(() => {
+    setActiveSrc(imageUrl || thumbnailUrl || null);
+  }, [imageUrl, item.id, thumbnailUrl]);
+
+  if (activeSrc) {
     return (
       <div className="relative h-full w-full overflow-hidden bg-black/40">
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -23,7 +31,15 @@ function WebsiteMockupPreview({ item }: { item: WebsiteReferenceItem }) {
           alt={title}
           className="h-full w-full object-cover object-top select-none pointer-events-none"
           draggable={false}
-          src={imageUrl}
+          onError={() => {
+            if (activeSrc === imageUrl && thumbnailUrl && thumbnailUrl !== imageUrl) {
+              setActiveSrc(thumbnailUrl);
+            } else {
+              setActiveSrc(null);
+            }
+          }}
+          referrerPolicy="no-referrer"
+          src={activeSrc}
         />
       </div>
     );
@@ -171,6 +187,9 @@ export default function TinderSwipeDeck({
   passedIds,
   onChange,
   onComplete,
+  loading = false,
+  hasMore = false,
+  loadingMore = false,
 }: TinderSwipeDeckProps) {
   const decidedIds = useMemo(() => new Set([...likedIds, ...passedIds]), [likedIds, passedIds]);
   const remainingCards = useMemo(
@@ -203,12 +222,22 @@ export default function TinderSwipeDeck({
         setExitDirection(null);
         setDragOffset({ x: 0, y: 0 });
 
-        if (remainingCards.length === 1 && onComplete) {
+        if (remainingCards.length === 1 && !hasMore && !loadingMore && onComplete) {
           setTimeout(onComplete, 250);
         }
       }, 240);
     },
-    [activeCard, exitDirection, likedIds, onChange, onComplete, passedIds, remainingCards.length],
+    [
+      activeCard,
+      exitDirection,
+      hasMore,
+      likedIds,
+      loadingMore,
+      onChange,
+      onComplete,
+      passedIds,
+      remainingCards.length,
+    ],
   );
 
   const handleUndo = () => {
@@ -280,6 +309,29 @@ export default function TinderSwipeDeck({
   const likeOpacity = Math.min(Math.max(dragOffset.x / 95, 0), 1);
   const passOpacity = Math.min(Math.max(-dragOffset.x / 95, 0), 1);
 
+  if (loading && cards.length === 0) {
+    return (
+      <div className="flex flex-col items-center">
+        <div className="flex h-[380px] w-full max-w-[540px] flex-col items-center justify-center gap-3 rounded-2xl border border-white/10 bg-[#171a14] p-6 text-center sm:h-[430px]">
+          <Loader2 className="animate-spin text-[#a3b840]" size={26} />
+          <p className="text-sm font-medium text-[#f3f4ec]">Curating website inspiration...</p>
+          <p className="text-xs text-white/50">Pulling fresh designs matched to your industry</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!activeCard && (hasMore || loadingMore)) {
+    return (
+      <div className="flex flex-col items-center">
+        <div className="flex h-[380px] w-full max-w-[540px] flex-col items-center justify-center gap-3 rounded-2xl border border-white/10 bg-[#171a14] p-6 text-center sm:h-[430px]">
+          <Loader2 className="animate-spin text-[#a3b840]" size={24} />
+          <p className="text-sm font-medium text-[#f3f4ec]">Loading more styles...</p>
+        </div>
+      </div>
+    );
+  }
+
   if (!activeCard) {
     const likedItems = cards.filter((c) => likedIds.includes(c.id));
     return (
@@ -327,9 +379,10 @@ export default function TinderSwipeDeck({
   return (
     <div className="flex flex-col items-center">
       {/* Progress pill */}
-      <div className="mb-3 flex w-full max-w-[380px] items-center justify-between text-xs text-white/50">
+      <div className="mb-3 flex w-full max-w-[540px] items-center justify-between text-xs text-white/50">
         <span>
           Card {cards.length - remainingCards.length + 1} of {cards.length}
+          {hasMore ? "+" : ""}
         </span>
         <span className="font-medium text-[#a3b840]">
           ❤️ {likedIds.length} liked
@@ -337,7 +390,7 @@ export default function TinderSwipeDeck({
       </div>
 
       {/* Card Stack */}
-      <div className="relative h-[340px] w-full max-w-[380px] select-none sm:h-[360px]">
+      <div className="relative h-[380px] w-full max-w-[540px] select-none sm:h-[430px]">
         {/* Next card underneath */}
         {nextCard && (
           <div className="absolute inset-0 scale-[0.95] translate-y-2.5 overflow-hidden rounded-2xl border border-white/10 bg-[#1a1d17] opacity-60 transition-transform duration-300">
@@ -379,23 +432,25 @@ export default function TinderSwipeDeck({
               </div>
             </div>
 
-            {/* Card Footer Info */}
-            <div className="border-t border-white/10 bg-[#151812] px-4 py-3">
-              <div className="flex items-center justify-between gap-2">
-                <h4 className="text-sm font-semibold text-[#f3f4ec]">{activeCard.title}</h4>
-                <div className="flex gap-1">
-                  {activeCard.tags.slice(0, 2).map((tag) => (
-                    <span
-                      key={tag}
-                      className="rounded-md bg-white/6 px-2 py-0.5 text-[10px] font-medium text-white/65"
-                    >
-                      {tag}
-                    </span>
-                  ))}
+            {/* Card Footer Info (only for fallback mockup cards without a real image) */}
+            {!activeCard.imageUrl && (
+              <div className="border-t border-white/10 bg-[#151812] px-4 py-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-sm font-semibold text-[#f3f4ec]">{activeCard.title}</h4>
+                  <div className="flex gap-1">
+                    {activeCard.tags.slice(0, 2).map((tag) => (
+                      <span
+                        key={tag}
+                        className="rounded-md bg-white/6 px-2 py-0.5 text-[10px] font-medium text-white/65"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
                 </div>
+                <p className="mt-0.5 text-xs text-white/55">{activeCard.subtitle}</p>
               </div>
-              <p className="mt-0.5 text-xs text-white/55">{activeCard.subtitle}</p>
-            </div>
+            )}
           </div>
         </div>
       </div>

@@ -31,6 +31,14 @@ export interface VibeSlidersState {
   minimalToRich: number; // 0 (Minimal) - 100 (Rich)
 }
 
+export interface LikedReferenceSnapshot {
+  id: string;
+  title: string;
+  imageUrl?: string;
+  source?: string;
+  sourceUrl?: string;
+}
+
 export interface OnboardingData {
   companyName: string;
   industry: IndustryId | "";
@@ -50,6 +58,7 @@ export interface OnboardingData {
   suggestDomain: boolean;
   integrations: string[];
   likedReferenceIds: string[];
+  likedReferences?: LikedReferenceSnapshot[];
   passedReferenceIds: string[];
   vibeSliders: VibeSlidersState;
   referenceLinks: ReferenceLinkItem[];
@@ -63,6 +72,9 @@ export interface WebsiteReferenceItem {
   industries: (IndustryId | "universal")[];
   tags: string[];
   imageUrl?: string;
+  thumbnailUrl?: string;
+  source?: string;
+  sourceUrl?: string;
   preview: {
     bg: string;
     surface: string;

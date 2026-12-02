@@ -185,11 +185,25 @@ export async function generateOnboardingPdf(
     );
   }
 
-  const likedRefs = (data.likedReferenceIds ?? [])
-    .map((id) => WEBSITE_REFERENCES.find((r) => r.id === id))
-    .filter((r): r is NonNullable<typeof r> => Boolean(r));
+  const likedRefLines: string[] = [];
+  const handledIds = new Set<string>();
 
-  if (likedRefs.length > 0) {
+  for (const ref of data.likedReferences ?? []) {
+    if (!ref?.id) continue;
+    handledIds.add(ref.id);
+    const meta = [ref.source, ref.sourceUrl].filter(Boolean).join(" | ");
+    likedRefLines.push(meta ? `- ${ref.title} (${meta})` : `- ${ref.title}`);
+  }
+
+  for (const id of data.likedReferenceIds ?? []) {
+    if (handledIds.has(id)) continue;
+    const found = WEBSITE_REFERENCES.find((r) => r.id === id);
+    if (found) {
+      likedRefLines.push(`- ${found.title} (${found.subtitle}) [${found.tags.join(", ")}]`);
+    }
+  }
+
+  if (likedRefLines.length > 0) {
     ensureSpace(24);
     page.drawText("Selected Design References:", {
       x: MARGIN,
@@ -200,8 +214,7 @@ export async function generateOnboardingPdf(
     });
     y -= 15;
 
-    for (const ref of likedRefs) {
-      const line = `- ${ref.title} (${ref.subtitle}) [${ref.tags.join(", ")}]`;
+    for (const line of likedRefLines) {
       const wrapped = wrapText(line, fontRegular, 10, MAX_LINE_WIDTH - 8);
       drawTextLines(wrapped, fontRegular, 10, rgb(0.15, 0.16, 0.14), 14, 8);
       y -= 2;
