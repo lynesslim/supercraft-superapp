@@ -67,8 +67,12 @@ export default function AppShell({ auth, children }: { auth: AuthContext | null;
   const isCanvas = pathname === "/canvas" || pathname.startsWith("/canvas/");
   const isLogin = pathname === "/login";
   const isOnboarding = pathname === "/onboarding" || pathname.startsWith("/onboarding/");
+  const isReview =
+    pathname === "/review" ||
+    pathname.startsWith("/review/") ||
+    /^\/projects\/[^/]+\/review(?:\/|$)/.test(pathname);
 
-  if (isCanvas || isLogin || isOnboarding) {
+  if (isCanvas || isLogin || isOnboarding || isReview) {
     return children;
   }
 

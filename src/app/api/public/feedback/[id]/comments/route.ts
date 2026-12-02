@@ -31,6 +31,8 @@ type CommentPayload = {
   embedKey?: unknown;
   author_type?: unknown;
   authorType?: unknown;
+  author_name?: unknown;
+  authorName?: unknown;
   body?: unknown;
 };
 
@@ -83,8 +85,9 @@ export async function GET(
 
   const { data, error } = await supabase
     .from("feedback_comments")
-    .select("id,feedback_id,body,author_type,created_at")
+    .select("id,feedback_id,body,author_type,author_name,created_at")
     .eq("feedback_id", feedbackId)
+    .eq("is_internal", false)
     .order("created_at", { ascending: true });
 
   if (error) {
@@ -99,6 +102,7 @@ export async function GET(
     feedbackId: c.feedback_id,
     body: c.body,
     authorType: c.author_type,
+    authorName: c.author_name ?? null,
     createdAt: c.created_at,
   }));
 
@@ -123,6 +127,8 @@ export async function POST(
 
   const embedKey = (body.embed_key ?? body.embedKey) as string | undefined;
   const authorType = (body.author_type ?? body.authorType) as string | undefined;
+  const rawAuthorName = (body.author_name ?? body.authorName) as string | undefined;
+  const authorName = typeof rawAuthorName === "string" && rawAuthorName.trim() ? rawAuthorName.trim() : null;
   const commentBody = body.body;
 
   if (typeof embedKey !== "string" || !embedKey) {
@@ -177,8 +183,10 @@ export async function POST(
       feedback_id: feedbackId,
       body: String(commentBody).trim(),
       author_type: typeof authorType === "string" ? authorType : "client",
+      author_name: authorName,
+      is_internal: false,
     })
-    .select("id,feedback_id,body,author_type,created_at")
+    .select("id,feedback_id,body,author_type,author_name,created_at")
     .single();
 
   if (error) {
@@ -194,6 +202,7 @@ export async function POST(
       feedbackId: data.feedback_id,
       body: data.body,
       authorType: data.author_type,
+      authorName: data.author_name ?? null,
       createdAt: data.created_at,
     },
     { status: 201, headers: CORS_HEADERS },

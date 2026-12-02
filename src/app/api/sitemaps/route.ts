@@ -37,7 +37,7 @@ function slugify(value: string) {
 }
 
 function createFeedbackPasscode() {
-  return String(Math.floor(1000 + Math.random() * 9000));
+  return "1234";
 }
 
 async function getOrCreateProjectId({

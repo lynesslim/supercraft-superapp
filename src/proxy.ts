@@ -13,6 +13,8 @@ function isPublicPath(pathname: string) {
     PUBLIC_PATHS.has(pathname) ||
     pathname === "/onboarding" ||
     pathname.startsWith("/onboarding/") ||
+    pathname === "/review" ||
+    pathname.startsWith("/review/") ||
     pathname.startsWith("/sales-sop") ||
     pathname.startsWith("/_next") ||
     pathname.startsWith("/favicon") ||

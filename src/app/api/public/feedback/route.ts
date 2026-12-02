@@ -53,6 +53,7 @@ function mapFeedbackToSnakeCase(feedback: Record<string, unknown>) {
     urlPath: feedback.url_path,
     createdAt: feedback.created_at,
     imageUrls: feedback.image_urls,
+    metadata: feedback.metadata ?? {},
   };
 }
 
@@ -82,7 +83,7 @@ export async function GET(request: NextRequest) {
 
   let query = supabase
     .from("feedback")
-    .select("id,selector,coordinates,comment_text,author,status,priority,url_path,created_at,image_urls")
+    .select("id,selector,coordinates,comment_text,author,status,priority,url_path,created_at,image_urls,metadata")
     .eq("project_id", project.id);
 
   if (!includeResolved) {
@@ -212,7 +213,7 @@ export async function POST(request: NextRequest) {
       status: "open",
       image_urls: Array.isArray(imageUrls) ? imageUrls : [],
     })
-    .select("id,selector,coordinates,comment_text,author,status,priority,url_path,created_at,image_urls")
+    .select("id,selector,coordinates,comment_text,author,status,priority,url_path,created_at,image_urls,metadata")
     .single();
 
   if (error) {

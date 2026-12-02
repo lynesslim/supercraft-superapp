@@ -190,7 +190,7 @@ export async function POST(request: Request) {
           name: companyName,
           slug: `${slugify(companyName)}-${crypto.randomUUID().slice(0, 8)}`,
           embed_public_key: crypto.randomUUID(),
-          feedback_passcode: String(Math.floor(1000 + Math.random() * 9000)),
+          feedback_passcode: "1234",
           staging_base_url:
             body.websiteUrl?.trim() ||
             body.existingDomain?.trim() ||

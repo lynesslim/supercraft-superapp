@@ -10,6 +10,7 @@ import {
   ExternalLink,
   FileText,
   Loader2,
+  MessageSquare,
   Plus,
   Trash2,
 } from "lucide-react";
@@ -595,6 +596,18 @@ export default function DashboardClient({
                   </td>
                   <td className="px-4 py-4">
                     <div className="flex justify-end gap-2">
+                      <Link
+                        aria-label={`Open visual review for ${project.name}`}
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-white/10 text-white/60 transition hover:border-[#a3b840]/35 hover:text-[#c8db5a]"
+                        href={`/projects/${project.id}/review`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setOpeningHref(`/projects/${project.id}/review`);
+                        }}
+                        title="Visual Review"
+                      >
+                        <MessageSquare aria-hidden="true" size={16} />
+                      </Link>
                       <Link
                         aria-label={`Open details for ${project.name}`}
                         className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-white/10 text-white/60 transition hover:border-[#a3b840]/35 hover:text-[#c8db5a]"
