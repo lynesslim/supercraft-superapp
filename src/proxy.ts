@@ -3,7 +3,6 @@ import { NextResponse, type NextRequest } from "next/server";
 
 const PUBLIC_PATHS = new Set([
   "/login",
-  "/sitebuilder-playground",
   "/sales-sop",
   "/sales-script",
 ]);

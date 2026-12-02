@@ -1,6 +1,6 @@
 "use client";
 
-import { Bot, FlaskConical, Hammer, Image as ImageIcon, LayoutDashboard, LogOut, Network, Sparkles, Layers, PhoneCall } from "lucide-react";
+import { FlaskConical, LayoutDashboard, LogOut, PhoneCall, Sparkles } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -20,34 +20,9 @@ const navItems = [
     superadminOnly: true,
   },
   {
-    href: "/canvas",
-    label: "Canvas",
-    icon: Network,
-  },
-  {
     href: "/hero-generator",
     label: "Hero Generator",
     icon: Sparkles,
-  },
-  {
-    href: "/sitebuilder",
-    label: "SiteBuilder",
-    icon: Hammer,
-  },
-  {
-    href: "/sitebuilder-image-lab",
-    label: "Image Lab",
-    icon: ImageIcon,
-  },
-  {
-    href: "/sitebuilder-playground",
-    label: "SiteBuilder Lab",
-    icon: Layers,
-  },
-  {
-    href: "/sitebuilder-claude-lab",
-    label: "Claude Harness",
-    icon: Bot,
   },
   {
     href: "/playground",

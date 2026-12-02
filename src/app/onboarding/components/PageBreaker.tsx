@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, CheckCircle2, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, Sparkles } from "lucide-react";
 import ConfettiBurst from "./ConfettiBurst";
 
 interface PageBreakerProps {
@@ -9,6 +9,7 @@ interface PageBreakerProps {
   subtitle: string;
   progressPercent: number;
   onContinue: () => void;
+  onBack?: () => void;
 }
 
 export default function PageBreaker({
@@ -17,6 +18,7 @@ export default function PageBreaker({
   subtitle,
   progressPercent,
   onContinue,
+  onBack,
 }: PageBreakerProps) {
   return (
     <div className="motion-pop relative flex flex-col items-center py-6 text-center">
@@ -52,14 +54,26 @@ export default function PageBreaker({
         {subtitle}
       </p>
 
-      <button
-        className="motion-lift mt-8 inline-flex items-center gap-2.5 rounded-xl bg-[#a3b840] px-6 py-3.5 text-sm font-bold text-[#111310] shadow-lg shadow-[#a3b840]/20 transition hover:bg-[#b5cb4b]"
-        onClick={onContinue}
-        type="button"
-      >
-        Keep going
-        <ArrowRight size={17} />
-      </button>
+      <div className="mt-8 flex items-center justify-center gap-3">
+        {onBack && (
+          <button
+            className="inline-flex items-center gap-2 rounded-xl border border-white/12 px-4 py-3.5 text-xs font-semibold text-white/65 transition hover:border-white/25 hover:text-white"
+            onClick={onBack}
+            type="button"
+          >
+            <ArrowLeft size={15} />
+            Back
+          </button>
+        )}
+        <button
+          className="motion-lift inline-flex items-center gap-2.5 rounded-xl bg-[#a3b840] px-6 py-3.5 text-sm font-extrabold text-[#111310] shadow-lg shadow-[#a3b840]/20 transition hover:bg-[#b5cb4b]"
+          onClick={onContinue}
+          type="button"
+        >
+          Keep going
+          <ArrowRight size={17} />
+        </button>
+      </div>
     </div>
   );
 }

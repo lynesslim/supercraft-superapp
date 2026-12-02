@@ -20,7 +20,7 @@ import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PageBreaker from "./components/PageBreaker";
 import ConfettiBurst from "./components/ConfettiBurst";
-import TinderSwipeDeck from "./components/TinderSwipeDeck";
+import PinterestReferenceGrid from "./components/PinterestReferenceGrid";
 import VibeSliders from "./components/VibeSliders";
 import { INDUSTRIES, WEBSITE_REFERENCES, getMatchedReferences } from "./data/references";
 import type {
@@ -62,6 +62,7 @@ const INITIAL_DATA: OnboardingData = {
 };
 
 type StepId =
+  | "cover"
   | "q1-company"
   | "q2-industry"
   | "q3-presence"
@@ -78,6 +79,7 @@ type StepId =
   | "complete";
 
 const STEPS: StepId[] = [
+  "cover",
   "q1-company",
   "q2-industry",
   "q3-presence",
@@ -109,15 +111,6 @@ const ECOMMERCE_GOALS = [
   { id: "Browse catalog & order via WhatsApp", label: "Browse catalog & order via WhatsApp" },
   { id: "Subscriptions / recurring orders", label: "Subscriptions / recurring orders" },
   { id: "Product launches & seasonal drops", label: "Product launches & seasonal drops" },
-];
-
-const INTEGRATIONS = [
-  "WhatsApp Chat",
-  "Google Analytics",
-  "Meta / TikTok Pixel",
-  "Booking / Calendar",
-  "Newsletter / CRM",
-  "Multi-language",
 ];
 
 const SUBMIT_STATUS_STEPS = [
@@ -197,27 +190,30 @@ export default function OnboardingFlow() {
   }, [data, hydrated, isComplete]);
 
   const currentStep = STEPS[stepIndex];
+  const isCover = currentStep === "cover";
   const isBreaker = currentStep.startsWith("break-");
 
   const currentQuestionNumber = useMemo(() => {
+    if (isCover) return 0;
     if (isBreaker) {
       const prevQuestions = STEPS.slice(0, stepIndex).filter((s) => s.startsWith("q")).length;
       return prevQuestions;
     }
     return QUESTION_STEPS.indexOf(currentStep) + 1;
-  }, [currentStep, isBreaker, stepIndex]);
+  }, [currentStep, isBreaker, isCover, stepIndex]);
 
   const progressPercent = useMemo(() => {
     if (isComplete) return 100;
-    return Math.round(((stepIndex + 1) / STEPS.length) * 100);
-  }, [isComplete, stepIndex]);
+    if (isCover) return 0;
+    return Math.round((stepIndex / (STEPS.length - 1)) * 100);
+  }, [isComplete, isCover, stepIndex]);
 
   const matchedReferences = useMemo(
     () => getMatchedReferences(data.industry),
     [data.industry],
   );
 
-  // Dynamic Pinterest + Dribbble design references with swipe-at-8 prefetching
+  // Dynamic Pinterest + Dribbble design references (20 upfront, infinite scroll + Load More)
   const [dynamicRefs, setDynamicRefs] = useState<WebsiteReferenceItem[]>([]);
   const [refsLoading, setRefsLoading] = useState(false);
   const [refsLoadingMore, setRefsLoadingMore] = useState(false);
@@ -226,9 +222,9 @@ export default function OnboardingFlow() {
   const loadingMoreRef = useRef(false);
 
   const refsQueryKey = `${data.industry}::${data.industryDetails.trim().toLowerCase()}`;
-  const shouldPrefetchRefs = stepIndex >= 2;
+  const shouldPrefetchRefs = stepIndex >= 3;
 
-  // Prefetch initial 10 references right after Q2 (Industry) so Q8 opens instantaneously
+  // Prefetch initial 20 references right after Q2 (Industry) so Q8 opens instantaneously
   useEffect(() => {
     if (!hydrated || !shouldPrefetchRefs) return;
     if (!data.industry && !data.industryDetails.trim()) return;
@@ -244,7 +240,7 @@ export default function OnboardingFlow() {
       industry: data.industry || "",
       details: data.industryDetails.trim(),
       offset: "0",
-      limit: "10",
+      limit: "20",
     });
 
     fetch(`/api/onboarding/references?${params.toString()}`)
@@ -277,13 +273,8 @@ export default function OnboardingFlow() {
     };
   }, [data.industry, data.industryDetails, hydrated, refsQueryKey, shouldPrefetchRefs]);
 
-  // When user reaches card #8 (2 remaining in current batch), silently prefetch next 10
-  useEffect(() => {
-    if (currentStep !== "q8-tinder") return;
+  const handleLoadMoreRefs = useCallback(() => {
     if (!refsHasMore || loadingMoreRef.current || refsLoading || dynamicRefs.length === 0) return;
-
-    const decidedCount = data.likedReferenceIds.length + data.passedReferenceIds.length;
-    if (decidedCount < dynamicRefs.length - 2) return;
 
     loadingMoreRef.current = true;
     setRefsLoadingMore(true);
@@ -292,7 +283,7 @@ export default function OnboardingFlow() {
       industry: data.industry || "",
       details: data.industryDetails.trim(),
       offset: String(dynamicRefs.length),
-      limit: "10",
+      limit: "20",
     });
 
     fetch(`/api/onboarding/references?${params.toString()}`)
@@ -316,16 +307,7 @@ export default function OnboardingFlow() {
         loadingMoreRef.current = false;
         setRefsLoadingMore(false);
       });
-  }, [
-    currentStep,
-    data.industry,
-    data.industryDetails,
-    data.likedReferenceIds.length,
-    data.passedReferenceIds.length,
-    dynamicRefs.length,
-    refsHasMore,
-    refsLoading,
-  ]);
+  }, [data.industry, data.industryDetails, dynamicRefs.length, refsHasMore, refsLoading]);
 
   const activeReferenceCards = dynamicRefs.length > 0 ? dynamicRefs : matchedReferences;
 
@@ -449,15 +431,6 @@ export default function OnboardingFlow() {
     }));
   };
 
-  const toggleIntegration = (name: string) => {
-    setData((prev) => ({
-      ...prev,
-      integrations: prev.integrations.includes(name)
-        ? prev.integrations.filter((i) => i !== name)
-        : [...prev.integrations, name],
-    }));
-  };
-
   const addReferenceLink = () => {
     if (data.referenceLinks.length >= 5) return;
     setData((prev) => ({
@@ -525,56 +498,107 @@ export default function OnboardingFlow() {
         <div className="absolute -bottom-32 -right-32 h-96 w-96 rounded-full bg-[#a3b840]/6 blur-[120px]" />
       </div>
 
-      {/* Top Bar + Progress */}
-      <header className="relative z-10 mx-auto flex w-full max-w-3xl items-center justify-between px-5 pt-6 pb-4">
-        <div className="relative h-8 w-32">
-          <Image
-            alt="Supercraft"
-            className="object-contain object-left"
-            fill
-            priority
-            sizes="128px"
-            src="/supercraft-logoonly.png"
-          />
-        </div>
+      {/* Top Bar + Progress (hidden on Cover) */}
+      {!isCover && (
+        <>
+          <header className="relative z-10 mx-auto flex w-full max-w-3xl items-center justify-between px-5 pt-5 pb-3.5">
+            <div className="relative h-8 w-32">
+              <Image
+                alt="Supercraft"
+                className="object-contain object-left"
+                fill
+                priority
+                sizes="128px"
+                src="/supercraft-logoonly.png"
+              />
+            </div>
 
-        <div className="flex items-center gap-3 text-xs font-medium text-white/50">
-          {!isBreaker && (
-            <span>
-              Question <span className="font-semibold text-[#c8db5a]">{currentQuestionNumber}</span> of{" "}
-              {QUESTION_STEPS.length}
-            </span>
-          )}
-          <span className="rounded-full border border-white/10 bg-[#171914] px-2.5 py-1 font-mono text-[11px] text-[#a3b840]">
-            {progressPercent}%
-          </span>
-        </div>
-      </header>
+            <div className="flex items-center gap-3 text-xs font-medium text-white/50">
+              {!isBreaker && (
+                <span>
+                  Question <span className="font-bold text-[#c8db5a]">{currentQuestionNumber}</span> of{" "}
+                  {QUESTION_STEPS.length}
+                </span>
+              )}
+              <span className="rounded-full border border-white/10 bg-[#171914] px-2.5 py-1 font-mono text-[11px] text-[#a3b840]">
+                {progressPercent}%
+              </span>
+            </div>
+          </header>
 
-      {/* Progress Bar */}
-      <div className="relative z-10 mx-auto w-full max-w-3xl px-5">
-        <div className="h-1 w-full overflow-hidden rounded-full bg-white/8">
-          <div
-            className="h-full rounded-full bg-[#a3b840] transition-all duration-500 ease-out"
-            style={{ width: `${progressPercent}%` }}
-          />
-        </div>
-      </div>
+          {/* Progress Bar */}
+          <div className="relative z-10 mx-auto w-full max-w-3xl px-5">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/8">
+              <div
+                className="h-full rounded-full bg-[#a3b840] transition-all duration-500 ease-out"
+                style={{ width: `${progressPercent}%` }}
+              />
+            </div>
+          </div>
+        </>
+      )}
 
       {/* Main Centered Question Stage */}
-      <main className="relative z-10 mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-5 py-10">
-        <div key={transitionKey} className="motion-fade-in">
+      <main
+        className={`relative z-10 mx-auto flex w-full flex-1 flex-col justify-center px-5 py-8 sm:py-10 ${
+          currentStep === "q8-tinder" ? "max-w-4xl" : "max-w-2xl"
+        }`}
+      >
+        <div key={transitionKey} className="motion-spring-in">
+          {/* Cover: Digital Partner Programme Welcome */}
+          {currentStep === "cover" && (
+            <div className="flex flex-col items-center text-center sm:py-6">
+              <div className="relative mb-5 h-10 w-40">
+                <Image
+                  alt="Supercraft"
+                  className="object-contain object-center"
+                  fill
+                  priority
+                  sizes="160px"
+                  src="/supercraft-logoonly.png"
+                />
+              </div>
+
+              <span className="inline-flex items-center gap-2 rounded-full border border-[#a3b840]/35 bg-[#a3b840]/12 px-4 py-1.5 text-xs font-extrabold uppercase tracking-[0.18em] text-[#c8db5a]">
+                <Sparkles size={13} /> Digital Partner Programme
+              </span>
+
+              <h1 className="motion-text-reveal mt-6 text-4xl font-extrabold tracking-tight text-[#f3f4ec] sm:text-5xl sm:leading-[1.08]">
+                Welcome aboard! 👋 Let&apos;s build a website you&apos;ll love showing off ✨
+              </h1>
+
+              <p className="mt-5 max-w-xl text-base leading-relaxed text-white/65 sm:text-lg">
+                This fun 3-minute onboarding is all we need to capture your brand personality,
+                goals, and design taste — no long meetings or boring questionnaires! 🚀
+              </p>
+
+              <div className="mt-9 flex flex-col items-center justify-center gap-3">
+                <button
+                  className="motion-lift inline-flex items-center gap-2.5 rounded-2xl bg-[#a3b840] px-8 py-4 text-base font-extrabold text-[#111310] shadow-xl shadow-[#a3b840]/25 transition hover:bg-[#b5cb4b]"
+                  onClick={handleNext}
+                  type="button"
+                >
+                  Let&apos;s Kick Off
+                  <ArrowRight size={18} />
+                </button>
+                <span className="text-xs text-white/40">
+                  ⏱️ Takes ~3 minutes · 💾 Auto-saved as you go
+                </span>
+              </div>
+            </div>
+          )}
+
           {/* Q1: Company Name */}
           {currentStep === "q1-company" && (
             <div>
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.18em] text-[#a3b840]">
-                <Building2 size={14} /> 01 · Welcome
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-[0.18em] text-[#a3b840]">
+                <Building2 size={14} /> 01 · First Up
               </span>
-              <h1 className="mt-3 text-3xl font-bold tracking-tight text-[#f3f4ec] sm:text-4xl">
-                What&apos;s your company name?
+              <h1 className="motion-text-reveal mt-3 text-3xl font-extrabold tracking-tight text-[#f3f4ec] sm:text-4xl">
+                What&apos;s your brand called? ✨
               </h1>
               <p className="mt-2 text-sm text-white/55 sm:text-base">
-                Let&apos;s kick things off. No long proposals — just a few quick questions to get your site rolling.
+                Drop your company or brand name below — we&apos;ll tailor the rest of this around it.
               </p>
 
               <input
@@ -591,14 +615,14 @@ export default function OnboardingFlow() {
           {/* Q2: Industry */}
           {currentStep === "q2-industry" && (
             <div>
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.18em] text-[#a3b840]">
-                02 · Industry
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-[0.18em] text-[#a3b840]">
+                02 · Your Playground
               </span>
-              <h1 className="mt-3 text-3xl font-bold tracking-tight text-[#f3f4ec] sm:text-4xl">
-                Which industry is {data.companyName || "your business"} in?
+              <h1 className="motion-text-reveal mt-3 text-3xl font-extrabold tracking-tight text-[#f3f4ec] sm:text-4xl">
+                What world does {data.companyName || "your brand"} play in? 🌍
               </h1>
               <p className="mt-2 text-sm text-white/55">
-                This helps us tailor the design references we show you later.
+                Pick a category (and add specifics below) so we pull real design inspo made for your space.
               </p>
 
               <div className="mt-6 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
@@ -646,14 +670,14 @@ export default function OnboardingFlow() {
           {/* Q3: Existing Online Presence */}
           {currentStep === "q3-presence" && (
             <div>
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.18em] text-[#a3b840]">
-                <Globe size={14} /> 03 · Online Presence
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-[0.18em] text-[#a3b840]">
+                <Globe size={14} /> 03 · Online Footprint
               </span>
-              <h1 className="mt-3 text-3xl font-bold tracking-tight text-[#f3f4ec] sm:text-4xl">
-                Do you already have a website or social pages?
+              <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-[#f3f4ec] sm:text-4xl">
+                Got a website or socials we can peek at?
               </h1>
               <p className="mt-2 text-sm text-white/55">
-                If you do, we&apos;ll pull your existing vibe, colors, and context automatically.
+                If you do, we&apos;ll soak in your existing vibe, colours, and personality automatically.
               </p>
 
               <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -716,22 +740,23 @@ export default function OnboardingFlow() {
           {/* Page Breaker 1 */}
           {currentStep === "break-1" && (
             <PageBreaker
-              badge="Great Start"
+              badge="Off to a Flying Start"
+              onBack={handleBack}
               onContinue={handleNext}
               progressPercent={progressPercent}
-              subtitle="Next up: if you already have a company profile or brochure, drop it in so you barely have to type."
-              title={`Nice to meet you, ${data.companyName || "team"}!`}
+              subtitle="Next up: if you already have a deck or brochure, toss it in so you barely have to lift a finger."
+              title={`Love it, ${data.companyName || "team"}!`}
             />
           )}
 
           {/* Q4: Company Materials Upload */}
           {currentStep === "q4-materials" && (
             <div>
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.18em] text-[#a3b840]">
-                <FileText size={14} /> 04 · Existing Materials
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-[0.18em] text-[#a3b840]">
+                <FileText size={14} /> 04 · Shortcut Time
               </span>
-              <h1 className="mt-3 text-3xl font-bold tracking-tight text-[#f3f4ec] sm:text-4xl">
-                Got a company profile, deck, or service catalogue?
+              <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-[#f3f4ec] sm:text-4xl">
+                Got a company profile, deck, or catalogue?
               </h1>
               <p className="mt-2 text-sm text-white/55">
                 Upload it or paste a link so we can extract your services and credentials without making you re-type them.
@@ -832,10 +857,10 @@ export default function OnboardingFlow() {
                 )}
               </div>
 
-              <h1 className="mt-3 text-3xl font-bold tracking-tight text-[#f3f4ec] sm:text-4xl">
+              <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-[#f3f4ec] sm:text-4xl">
                 {hasUploadedMaterials
-                  ? "Anything else we should know?"
-                  : "Tell us what you do in 2–3 sentences."}
+                  ? "Anything else in the secret sauce?"
+                  : "Pitch us your business in 2–3 sentences!"}
               </h1>
               <p className="mt-2 text-sm text-white/55">
                 {hasUploadedMaterials
@@ -856,11 +881,11 @@ export default function OnboardingFlow() {
           {/* Q6: Website Type (E-commerce vs Non-E-commerce) & Primary Goal */}
           {currentStep === "q6-type-goal" && (
             <div>
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.18em] text-[#a3b840]">
-                <ShoppingBag size={14} /> 06 · Website Type & Goal
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-[0.18em] text-[#a3b840]">
+                <ShoppingBag size={14} /> 06 · The Game Plan
               </span>
-              <h1 className="mt-3 text-3xl font-bold tracking-tight text-[#f3f4ec] sm:text-4xl">
-                What kind of website are we building?
+              <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-[#f3f4ec] sm:text-4xl">
+                What kind of website are we cooking up?
               </h1>
 
               <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -947,22 +972,23 @@ export default function OnboardingFlow() {
           {/* Page Breaker 2 */}
           {currentStep === "break-2" && (
             <PageBreaker
-              badge="Halfway There"
+              badge="Halfway Mark!"
+              onBack={handleBack}
               onContinue={handleNext}
               progressPercent={progressPercent}
-              subtitle="Scope is locked in! Next, let's sort out your domain name — and then jump into the fun visual part."
-              title="You're flying through this!"
+              subtitle="Game plan locked in! Quick domain check next — then we jump straight into the fun visual inspo."
+              title="You're breezing right through!"
             />
           )}
 
           {/* Q7: Domain & Integrations */}
           {currentStep === "q7-domain" && (
             <div>
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.18em] text-[#a3b840]">
-                <Globe size={14} /> 07 · Domain &amp; Tools
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-[0.18em] text-[#a3b840]">
+                <Globe size={14} /> 07 · Your Home Address
               </span>
-              <h1 className="mt-3 text-3xl font-bold tracking-tight text-[#f3f4ec] sm:text-4xl">
-                Do you already own a domain name?
+              <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-[#f3f4ec] sm:text-4xl">
+                Already own a domain name?
               </h1>
 
               <div className="mt-6 grid grid-cols-2 gap-3">
@@ -1045,55 +1071,31 @@ export default function OnboardingFlow() {
                   </label>
                 </div>
               )}
-
-              <p className="mt-6 text-xs font-bold uppercase tracking-[0.15em] text-white/55">
-                Optional integrations
-              </p>
-              <div className="mt-2.5 flex flex-wrap gap-2">
-                {INTEGRATIONS.map((item) => {
-                  const active = data.integrations.includes(item);
-                  return (
-                    <button
-                      key={item}
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition ${
-                        active
-                          ? "border-[#a3b840] bg-[#a3b840]/20 text-[#d4e37b]"
-                          : "border-white/10 bg-[#171914] text-white/60 hover:border-white/25"
-                      }`}
-                      onClick={() => toggleIntegration(item)}
-                      type="button"
-                    >
-                      {active && <Check size={12} />}
-                      {item}
-                    </button>
-                  );
-                })}
-              </div>
             </div>
           )}
 
-          {/* Q8: Tinder-style Website Reference Deck */}
+          {/* Q8: 2-Column Pinterest-style Design Reference Grid */}
           {currentStep === "q8-tinder" && (
             <div>
-              <div className="mb-5 text-center">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.18em] text-[#a3b840]">
-                  <Sparkles size={14} /> 08 · Visual Style Match
+              <div className="mb-6 text-center">
+                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-[0.18em] text-[#a3b840]">
+                  <Sparkles size={14} /> 08 · Eye Candy Time 🎨
                 </span>
-                <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#f3f4ec] sm:text-3xl">
-                  Swipe right on styles you love
+                <h1 className="motion-text-reveal mt-2 text-3xl font-extrabold tracking-tight text-[#f3f4ec] sm:text-4xl">
+                  Pick up to 3 designs that make you go &ldquo;ooh!&rdquo; ✨
                 </h1>
-                <p className="mt-1 text-xs text-white/55 sm:text-sm">
-                  Curated for your industry. Trust your gut — swipe right to like, left to pass.
+                <p className="mt-1.5 text-xs text-white/55 sm:text-sm">
+                  Curated live for your industry — tap your top 3 favourites or skip if you already have links in mind.
                 </p>
               </div>
 
-              <TinderSwipeDeck
+              <PinterestReferenceGrid
                 cards={activeReferenceCards}
                 hasMore={refsHasMore}
                 likedIds={data.likedReferenceIds}
                 loading={refsLoading && dynamicRefs.length === 0}
                 loadingMore={refsLoadingMore}
-                onChange={(likedIds, passedIds) =>
+                onChange={(likedIds) =>
                   setData((prev) => {
                     const prevById = new Map(
                       (prev.likedReferences ?? []).map((item) => [item.id, item]),
@@ -1121,11 +1123,12 @@ export default function OnboardingFlow() {
                       ...prev,
                       likedReferenceIds: likedIds,
                       likedReferences,
-                      passedReferenceIds: passedIds,
                     };
                   })
                 }
-                passedIds={data.passedReferenceIds}
+                onBack={handleBack}
+                onContinue={handleNext}
+                onLoadMore={handleLoadMoreRefs}
               />
             </div>
           )}
@@ -1133,22 +1136,23 @@ export default function OnboardingFlow() {
           {/* Page Breaker 3 */}
           {currentStep === "break-3" && (
             <PageBreaker
-              badge="Almost Done"
+              badge="Almost There"
+              onBack={handleBack}
               onContinue={handleNext}
               progressPercent={progressPercent}
-              subtitle="Just two quick creative touches left so our designers nail your brand personality on the first try."
-              title="Awesome taste! Final stretch."
+              subtitle="Great eye! Just two quick creative touches left so our designers nail your vibe on the very first draft."
+              title="Chef's kiss! Final stretch."
             />
           )}
 
           {/* Q9: Brand Vibe Sliders */}
           {currentStep === "q9-vibe" && (
             <div>
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.18em] text-[#a3b840]">
-                09 · Brand Personality
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-[0.18em] text-[#a3b840]">
+                09 · Vibe Check
               </span>
-              <h1 className="mt-3 text-3xl font-bold tracking-tight text-[#f3f4ec] sm:text-4xl">
-                Dial in your brand&apos;s vibe
+              <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-[#f3f4ec] sm:text-4xl">
+                Dial in {data.companyName || "your brand"}&apos;s personality
               </h1>
               <p className="mt-2 mb-6 text-sm text-white/55">
                 Drag the sliders to show where {data.companyName || "your brand"} sits.
@@ -1164,11 +1168,11 @@ export default function OnboardingFlow() {
           {/* Q10: Final Question — Reference Links You Love */}
           {currentStep === "q10-links" && (
             <div>
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.18em] text-[#a3b840]">
-                <Link2 size={14} /> 10 · Final Step
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-[0.18em] text-[#a3b840]">
+                <Link2 size={14} /> 10 · Victory Lap
               </span>
-              <h1 className="mt-3 text-3xl font-bold tracking-tight text-[#f3f4ec] sm:text-4xl">
-                Any reference websites you love?
+              <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-[#f3f4ec] sm:text-4xl">
+                Any websites out there you secretly admire?
               </h1>
               <p className="mt-2 text-sm text-white/55">
                 Drop 1–5 links you admire (competitors or any industry). Notes are completely optional.
@@ -1248,9 +1252,9 @@ export default function OnboardingFlow() {
           )}
         </div>
 
-        {/* Bottom Navigation Controls */}
-        {!isBreaker && (
-          <div className="mt-10 flex items-center justify-between border-t border-white/8 pt-6">
+        {/* Bottom Navigation Controls (Sticky on mobile, static on desktop) */}
+        {!isCover && !isBreaker && currentStep !== "q8-tinder" && (
+          <div className="sticky bottom-0 z-30 -mx-5 mt-8 flex items-center justify-between border-t border-white/10 bg-[#111310]/95 px-5 py-3.5 backdrop-blur-md sm:static sm:mx-0 sm:mt-10 sm:border-white/8 sm:bg-transparent sm:px-0 sm:py-0 sm:pt-6 sm:backdrop-blur-none">
             <button
               className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold text-white/55 transition hover:bg-white/5 hover:text-white disabled:pointer-events-none disabled:opacity-25"
               disabled={stepIndex === 0}
@@ -1263,7 +1267,7 @@ export default function OnboardingFlow() {
 
             {currentStep === "q10-links" ? (
               <button
-                className="motion-lift inline-flex items-center gap-2 rounded-xl bg-[#a3b840] px-6 py-3 text-sm font-bold text-[#111310] shadow-lg shadow-[#a3b840]/20 transition hover:bg-[#b5cb4b] disabled:opacity-50"
+                className="motion-lift inline-flex items-center gap-2 rounded-xl bg-[#a3b840] px-6 py-3 text-sm font-extrabold text-[#111310] shadow-lg shadow-[#a3b840]/20 transition hover:bg-[#b5cb4b] disabled:opacity-50"
                 disabled={isSubmitting}
                 onClick={handleSubmit}
                 type="button"
@@ -1275,20 +1279,18 @@ export default function OnboardingFlow() {
                   </>
                 ) : (
                   <>
-                    Complete Onboarding
+                    Complete Onboarding 🚀
                     <Check size={16} />
                   </>
                 )}
               </button>
             ) : (
               <div className="flex items-center gap-3">
-                {currentStep !== "q8-tinder" && (
-                  <span className="hidden text-[11px] text-white/35 sm:inline">
-                    Press <kbd className="rounded bg-white/8 px-1.5 py-0.5 font-mono">Enter ↵</kbd>
-                  </span>
-                )}
+                <span className="hidden text-[11px] text-white/35 sm:inline">
+                  Press <kbd className="rounded bg-white/8 px-1.5 py-0.5 font-mono">Enter ↵</kbd>
+                </span>
                 <button
-                  className="motion-lift inline-flex items-center gap-2 rounded-xl bg-[#a3b840] px-6 py-3 text-sm font-bold text-[#111310] shadow-lg shadow-[#a3b840]/15 transition hover:bg-[#b5cb4b] disabled:pointer-events-none disabled:opacity-35"
+                  className="motion-lift inline-flex items-center gap-2 rounded-xl bg-[#a3b840] px-6 py-3 text-sm font-extrabold text-[#111310] shadow-lg shadow-[#a3b840]/15 transition hover:bg-[#b5cb4b] disabled:pointer-events-none disabled:opacity-35"
                   disabled={!canProceed}
                   onClick={handleNext}
                   type="button"

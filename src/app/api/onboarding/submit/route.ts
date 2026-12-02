@@ -9,6 +9,7 @@ import {
   uploadFileToDrive,
 } from "@/utils/google-drive";
 import { generateOnboardingPdf } from "@/utils/onboarding-pdf";
+import { runBackgroundCompanyResearch } from "@/utils/company-research";
 import { provisionAndNotifyProject } from "@/utils/provision-project";
 import { createAdminClient } from "@/utils/supabase/server";
 
@@ -110,7 +111,7 @@ function extensionForImage(mimeType: string, imageUrl: string): string {
 async function syncOnboardingToGoogleDrive(
   body: Partial<OnboardingData>,
   options: { companyName: string; projectId: string | null; submissionId: string | null },
-): Promise<string | null> {
+): Promise<{ folderId: string; webViewLink: string } | null> {
   const parentFolderId = process.env.GOOGLE_ONBOARDING_DRIVE_FOLDER_ID?.trim();
   if (!parentFolderId) return null;
 
@@ -195,7 +196,7 @@ async function syncOnboardingToGoogleDrive(
     }
   }
 
-  return folder.webViewLink;
+  return { folderId: folder.id, webViewLink: folder.webViewLink };
 }
 
 export async function POST(request: Request) {
@@ -274,12 +275,15 @@ export async function POST(request: Request) {
       }
 
       let driveFolderUrl: string | null = null;
+      let driveFolderId: string | null = null;
       try {
-        driveFolderUrl = await syncOnboardingToGoogleDrive(body, {
+        const driveResult = await syncOnboardingToGoogleDrive(body, {
           companyName,
           projectId: projectData?.id ?? null,
           submissionId: data?.id ?? fallbackId,
         });
+        driveFolderUrl = driveResult?.webViewLink ?? null;
+        driveFolderId = driveResult?.folderId ?? null;
         if (driveFolderUrl && projectData?.id) {
           const updatedDetails = additionalDetailsText
             ? `Google Drive Folder: ${driveFolderUrl}\n${additionalDetailsText}`
@@ -299,6 +303,24 @@ export async function POST(request: Request) {
             includeWooCommerce: body.websiteType === "ecommerce",
           }).catch((provErr) => {
             console.warn("[onboarding/submit] Hostinger provision failed:", provErr);
+          });
+        }
+
+        if (body.websiteUrl?.trim() || body.socialLinks?.trim()) {
+          void runBackgroundCompanyResearch({
+            input: {
+              companyName,
+              industry: industryValue,
+              websiteUrl: body.websiteUrl,
+              socialLinks: body.socialLinks,
+              businessSummary: body.businessSummary,
+              websiteType: body.websiteType,
+              primaryGoal: body.primaryGoal,
+            },
+            projectId: projectData?.id ?? null,
+            driveFolderId,
+          }).catch((researchErr) => {
+            console.warn("[onboarding/submit] Background company research failed:", researchErr);
           });
         }
 
