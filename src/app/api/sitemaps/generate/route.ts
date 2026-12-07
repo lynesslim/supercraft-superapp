@@ -1,42 +1,22 @@
 import { openai } from "@ai-sdk/openai";
-import { generateObject, jsonSchema } from "ai";
+import { generateObject } from "ai";
 import { NextResponse } from "next/server";
 import { requireApiRole } from "@/utils/auth";
 import { requireEnv } from "@/utils/env";
 import { rateLimitByRequest } from "@/utils/rate-limit";
 import { logServerError } from "@/utils/server-log";
+import {
+  normalizeGeneratedPages,
+  resolveSitemapModel,
+  SITEMAP_MASTER_PROMPT,
+  sitemapGenerationSchema,
+  toRelumeFlowGraph,
+} from "@/utils/sitemap-prompt";
 import { createAdminClient, createClient } from "@/utils/supabase/server";
 import { validatePdfFiles, validateTextLength } from "@/utils/validation";
-import type { Edge, Node } from "@xyflow/react";
-import type { GeneratedSitemap, SitemapNodeData, SitemapPage } from "@/types/sitemap";
 
 export const runtime = "nodejs";
-
-const sitemapSchema = jsonSchema<GeneratedSitemap>({
-  type: "object",
-  additionalProperties: false,
-  required: ["projectName", "strategy", "pages"],
-  properties: {
-    projectName: { type: "string" },
-    strategy: { type: "string" },
-    pages: {
-      type: "array",
-      minItems: 4,
-      items: {
-        type: "object",
-        additionalProperties: false,
-        required: ["id", "title", "purpose", "path", "parentId"],
-        properties: {
-          id: { type: "string" },
-          title: { type: "string" },
-          purpose: { type: "string" },
-          path: { type: "string" },
-          parentId: { anyOf: [{ type: "string" }, { type: "null" }] },
-        },
-      },
-    },
-  },
-});
+export const maxDuration = 180;
 
 function slugify(value: string) {
   return value
@@ -49,115 +29,7 @@ function createFeedbackPasscode() {
   return "1234";
 }
 
-function normalizePages(pages: SitemapPage[]) {
-  const seen = new Set<string>();
-
-  return pages.map((page, index) => {
-    const baseId = slugify(page.id || page.title || `page-${index + 1}`);
-    const id = seen.has(baseId) ? `${baseId}-${index + 1}` : baseId;
-    seen.add(id);
-
-    return {
-      id,
-      title: page.title?.trim() || `Page ${index + 1}`,
-      purpose: page.purpose?.trim() || "",
-      path: page.path?.startsWith("/") ? page.path : `/${slugify(page.path || page.title)}`,
-      parentId: page.parentId ? slugify(page.parentId) : null,
-    };
-  });
-}
-
-const NODE_WIDTH = 220;
-const NODE_H_GAP = 40;
-const NODE_V_GAP = 180;
-const ROOT_ID = "sitemap-root";
 const PDF_ANALYSIS_REQUIRED_MESSAGE = "PDF analysis must finish before generating a sitemap.";
-
-function toFlowGraph(pages: SitemapPage[]) {
-  // Build children map. Top-level pages (parentId null) attach to ROOT_ID.
-  const children = new Map<string, string[]>();
-  children.set(ROOT_ID, []);
-
-  for (const page of pages) {
-    const parentKey = page.parentId ?? ROOT_ID;
-    if (!children.has(parentKey)) children.set(parentKey, []);
-    children.get(parentKey)!.push(page.id);
-  }
-
-  // Bottom-up: compute the subtree width of every node.
-  const subtreeWidth = new Map<string, number>();
-
-  function calcWidth(id: string): number {
-    const kids = children.get(id) ?? [];
-    if (kids.length === 0) {
-      subtreeWidth.set(id, NODE_WIDTH);
-      return NODE_WIDTH;
-    }
-    const total = kids.reduce((sum, kid) => sum + calcWidth(kid) + NODE_H_GAP, -NODE_H_GAP);
-    subtreeWidth.set(id, total);
-    return total;
-  }
-  calcWidth(ROOT_ID);
-
-  // Top-down: assign x/y positions.
-  const positions = new Map<string, { x: number; y: number }>();
-
-  function assignPositions(id: string, centerX: number, depth: number) {
-    positions.set(id, { x: centerX - NODE_WIDTH / 2, y: depth * NODE_V_GAP });
-    const kids = children.get(id) ?? [];
-    if (kids.length === 0) return;
-
-    const totalWidth = kids.reduce((sum, kid) => sum + (subtreeWidth.get(kid) ?? NODE_WIDTH) + NODE_H_GAP, -NODE_H_GAP);
-    let cursor = centerX - totalWidth / 2;
-    for (const kid of kids) {
-      const w = subtreeWidth.get(kid) ?? NODE_WIDTH;
-      assignPositions(kid, cursor + w / 2, depth + 1);
-      cursor += w + NODE_H_GAP;
-    }
-  }
-  assignPositions(ROOT_ID, 0, 0);
-
-  // Build master root node.
-  const rootNode: Node<SitemapNodeData> = {
-    id: ROOT_ID,
-    type: "sitemap",
-    position: positions.get(ROOT_ID)!,
-    data: { title: "Sitemap", path: "/", sections: [] },
-  };
-
-  // Build page nodes.
-  const pageNodes: Node<SitemapNodeData>[] = pages.map((page) => ({
-    id: page.id,
-    type: "sitemap",
-    position: positions.get(page.id) ?? { x: 0, y: 0 },
-    data: {
-      title: page.title,
-      purpose: page.purpose,
-      path: page.path,
-      sections: [],
-    },
-  }));
-
-  const nodes = [rootNode, ...pageNodes];
-  const nodeIds = new Set(nodes.map((n) => n.id));
-
-  // Root → top-level page edges.
-  const rootEdges: Edge[] = (children.get(ROOT_ID) ?? [])
-    .filter((id) => nodeIds.has(id))
-    .map((id) => ({ id: `${ROOT_ID}-${id}`, source: ROOT_ID, target: id, animated: false }));
-
-  // Child page edges.
-  const pageEdges: Edge[] = pages
-    .filter((page) => page.parentId && nodeIds.has(page.parentId))
-    .map((page) => ({
-      id: `${page.parentId}-${page.id}`,
-      source: page.parentId!,
-      target: page.id,
-      animated: false,
-    }));
-
-  return { nodes, edges: [...rootEdges, ...pageEdges] };
-}
 
 async function extractPdfText(file: File) {
   const buffer = Buffer.from(await file.arrayBuffer());
@@ -342,6 +214,7 @@ export async function POST(request: Request) {
 
   const briefText = String(formData.get("brief") ?? "").trim();
   const requestedProjectId = formData.get("projectId");
+  const selectedModel = resolveSitemapModel(formData.get("model"));
   const pdf = formData.get("pdf");
   let pdfText = "";
   const files = pdf instanceof File && pdf.size > 0 ? [pdf] : [];
@@ -395,34 +268,26 @@ export async function POST(request: Request) {
     );
   }
 
-  const { data: prompt, error: promptError } = await supabase
-    .from("system_prompts")
-    .select("prompt_text")
-    .eq("name", "sitemap_generator")
-    .single();
-
-  if (promptError || !prompt?.prompt_text) {
-    return NextResponse.json(
-      { error: promptError?.message ?? "Missing sitemap_generator system prompt." },
-      { status: 500 },
-    );
-  }
-
   try {
     const result = await generateObject({
-      model: openai("gpt-4o-mini"),
-      system: prompt.prompt_text,
-      prompt: `Project context:\n${combinedBrief}`,
-      schema: sitemapSchema,
+      model: openai(selectedModel),
+      system: SITEMAP_MASTER_PROMPT,
+      prompt: `Project brief and context:\n${combinedBrief}`,
+      schema: sitemapGenerationSchema,
       schemaName: "ClientWebsiteSitemap",
-      temperature: 0.35,
+      providerOptions: { openai: { reasoningEffort: "low" } },
     });
 
+    const normalizedPages = normalizeGeneratedPages(result.object.pages);
     const sitemap = {
       ...result.object,
-      pages: normalizePages(result.object.pages),
+      pages: normalizedPages,
     };
-    const graph = toFlowGraph(sitemap.pages);
+    const graph = toRelumeFlowGraph(
+      sitemap.pages,
+      sitemap.architecture,
+      sitemap.projectName ? `${sitemap.projectName} Sitemap` : "Sitemap",
+    );
     const projectId = await getOrCreateProjectId({
       projectId: requestedProjectId,
       projectName: sitemap.projectName,

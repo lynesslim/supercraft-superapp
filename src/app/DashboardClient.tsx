@@ -154,6 +154,8 @@ function CreateProjectModal({
   const [error, setError] = useState("");
   const [isCreating, setIsCreating] = useState(false);
   const [loadingIndex, setLoadingIndex] = useState(0);
+  const [autoProvision, setAutoProvision] = useState(false);
+  const [includeWooCommerce, setIncludeWooCommerce] = useState(false);
 
   useEffect(() => {
     if (!isCreating) return;
@@ -190,6 +192,8 @@ function CreateProjectModal({
 
       rawFormData.delete("pdf");
       rawFormData.set("has_documents", pdfs.length > 0 ? "true" : "false");
+      rawFormData.set("auto_provision", autoProvision ? "true" : "false");
+      rawFormData.set("include_woocommerce", autoProvision && includeWooCommerce ? "true" : "false");
 
       const response = await fetch("/api/projects", {
         method: "POST",
@@ -331,6 +335,53 @@ function CreateProjectModal({
               Expiry is automatically set to one year after the start date.
             </span>
           </label>
+
+          <div className="rounded-lg border border-white/10 bg-[#111310] p-3.5">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-[#e8eae0]">
+                  Auto-provision WordPress & workspace
+                </p>
+                <p className="mt-0.5 text-xs text-white/45">
+                  Creates Hostinger WordPress site, Google Drive folder, WhatsApp alert, and AI research (if URL provided).
+                </p>
+              </div>
+              <button
+                aria-checked={autoProvision}
+                aria-label="Toggle auto-provision WordPress and workspace"
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition ${
+                  autoProvision
+                    ? "border-[#a3b840] bg-[#a3b840]"
+                    : "border-white/15 bg-white/10"
+                }`}
+                disabled={isCreating}
+                onClick={() => setAutoProvision((prev) => !prev)}
+                role="switch"
+                type="button"
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full transition ${
+                    autoProvision
+                      ? "translate-x-6 bg-[#111310]"
+                      : "translate-x-1 bg-white/75"
+                  }`}
+                />
+              </button>
+            </div>
+
+            {autoProvision && (
+              <label className="mt-3 flex cursor-pointer items-center gap-2 border-t border-white/8 pt-3 text-xs font-medium text-white/70">
+                <input
+                  checked={includeWooCommerce}
+                  className="h-4 w-4 accent-[#a3b840]"
+                  disabled={isCreating}
+                  onChange={(e) => setIncludeWooCommerce(e.target.checked)}
+                  type="checkbox"
+                />
+                Include WooCommerce (E-commerce store setup)
+              </label>
+            )}
+          </div>
 
           {isCreating && (
             <p className="motion-status-pulse rounded-lg border border-[#a3b840]/20 bg-[#a3b840]/10 px-3 py-2 text-sm font-semibold text-[#c8db5a]">

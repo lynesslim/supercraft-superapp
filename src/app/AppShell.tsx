@@ -1,6 +1,6 @@
 "use client";
 
-import { FlaskConical, LayoutDashboard, LogOut, PhoneCall, Sparkles } from "lucide-react";
+import { FlaskConical, LayoutDashboard, LogOut, Network, PhoneCall, Sparkles } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -12,6 +12,11 @@ const navItems = [
     href: "/",
     label: "Dashboard",
     icon: LayoutDashboard,
+  },
+  {
+    href: "/canvas",
+    label: "Canvas",
+    icon: Network,
   },
   {
     href: "/sales-sop",

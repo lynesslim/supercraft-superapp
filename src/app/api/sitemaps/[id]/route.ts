@@ -23,21 +23,6 @@ async function extractPdfText(file: File) {
   }
 }
 
-function removePurposeFromNode(node: unknown) {
-  if (!node || typeof node !== "object") return node;
-
-  const candidate = node as {
-    data?: Record<string, unknown>;
-  };
-
-  if (!candidate.data || typeof candidate.data !== "object") return node;
-
-  const { purpose: _purpose, ...data } = candidate.data;
-  void _purpose;
-
-  return { ...candidate, data };
-}
-
 export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> },
@@ -124,7 +109,7 @@ export async function PATCH(
     nodes: unknown[];
     updated_at: string;
   } = {
-    nodes: body.nodes.map(removePurposeFromNode),
+    nodes: body.nodes,
     edges: body.edges,
     updated_at: new Date().toISOString(),
   };

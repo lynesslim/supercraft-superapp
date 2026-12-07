@@ -16,6 +16,7 @@ export interface ProvisionedWordPressSite {
   adminUsername: string;
   adminPassword: string;
   adminEmail: string;
+  themeInstalled: { slug: string; success: boolean; message: string };
   adminsCreated: Array<{ email: string; user: string; success: boolean; action: string }>;
   pluginResults: Array<{ slug: string; success: boolean; message: string }>;
 }
@@ -200,6 +201,114 @@ async function uploadAndActivateMasterPlugin(
   }
 }
 
+async function activateThemeFromThemesPage(
+  siteUrl: string,
+  cookies: Map<string, string>,
+  themeSlug: string,
+): Promise<boolean> {
+  const themesRes = await fetch(`${siteUrl}/wp-admin/themes.php`, {
+    headers: { Cookie: formatCookieHeader(cookies) },
+  });
+  extractCookies(themesRes.headers, cookies);
+  const themesHtml = await themesRes.text();
+
+  const escapedSlug = themeSlug.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const activateRegex = new RegExp(
+    `href="([^"]*themes\\.php\\?action=activate[^"]*stylesheet=${escapedSlug}[^"]*)"`,
+    "i",
+  );
+  const match = themesHtml.match(activateRegex);
+  if (!match) return false;
+
+  const activateUrl = match[1].replace(/&amp;/g, "&");
+  const fullActivateUrl = activateUrl.startsWith("http")
+    ? activateUrl
+    : `${siteUrl}/wp-admin/${activateUrl.replace(/^\/+/, "")}`;
+
+  const activateRes = await fetch(fullActivateUrl, {
+    headers: { Cookie: formatCookieHeader(cookies) },
+    redirect: "follow",
+  });
+  extractCookies(activateRes.headers, cookies);
+  return activateRes.ok;
+}
+
+async function installAndActivateTheme(
+  siteUrl: string,
+  cookies: Map<string, string>,
+  themeSlug: string,
+): Promise<{ slug: string; success: boolean; message: string }> {
+  try {
+    // If already installed, just activate it
+    if (await activateThemeFromThemesPage(siteUrl, cookies, themeSlug)) {
+      return { slug: themeSlug, success: true, message: "Activated existing theme." };
+    }
+
+    const themeInstallRes = await fetch(`${siteUrl}/wp-admin/theme-install.php`, {
+      headers: { Cookie: formatCookieHeader(cookies) },
+    });
+    extractCookies(themeInstallRes.headers, cookies);
+    const installPageHtml = await themeInstallRes.text();
+
+    const nonceMatch =
+      installPageHtml.match(/"ajax_nonce"\s*:\s*"([^"]+)"/) ??
+      installPageHtml.match(/_wpUpdatesSettings\s*=\s*\{[^}]*"ajax_nonce"\s*:\s*"([^"]+)"/);
+
+    if (!nonceMatch?.[1]) {
+      return { slug: themeSlug, success: false, message: "Unable to locate WordPress theme install nonce." };
+    }
+
+    const installRes = await fetch(`${siteUrl}/wp-admin/admin-ajax.php`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Cookie: formatCookieHeader(cookies),
+      },
+      body: new URLSearchParams({
+        action: "install-theme",
+        slug: themeSlug,
+        _ajax_nonce: nonceMatch[1],
+      }),
+    });
+    extractCookies(installRes.headers, cookies);
+
+    const installData = (await installRes.json().catch(() => null)) as {
+      success?: boolean;
+      data?: { activateUrl?: string; errorMessage?: string };
+    } | null;
+
+    if (installData?.data?.activateUrl) {
+      const activateUrl = installData.data.activateUrl.replace(/&amp;/g, "&");
+      const fullActivateUrl = activateUrl.startsWith("http")
+        ? activateUrl
+        : `${siteUrl}/wp-admin/${activateUrl.replace(/^\/+/, "")}`;
+      const activateRes = await fetch(fullActivateUrl, {
+        headers: { Cookie: formatCookieHeader(cookies) },
+        redirect: "follow",
+      });
+      extractCookies(activateRes.headers, cookies);
+      if (activateRes.ok) {
+        return { slug: themeSlug, success: true, message: "Installed and activated." };
+      }
+    }
+
+    // Fallback: locate activation link on /wp-admin/themes.php
+    if (await activateThemeFromThemesPage(siteUrl, cookies, themeSlug)) {
+      return { slug: themeSlug, success: true, message: "Installed and activated." };
+    }
+
+    return {
+      slug: themeSlug,
+      success: false,
+      message: installData?.data?.errorMessage ?? `Theme install/activation failed (HTTP ${installRes.status}).`,
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Theme install failed.";
+    console.warn(`[hostinger] Theme ${themeSlug} install warning:`, message);
+    return { slug: themeSlug, success: false, message };
+  }
+}
+
 const DEFAULT_PLUGIN_SLUGS = [
   "elementor",
   "all-in-one-seo-pack",
@@ -363,6 +472,10 @@ export async function provisionHostingerWordPressSite(options: {
   const cookies = await loginToWordPressAdmin(siteUrl, adminUsername, adminPassword);
   await uploadAndActivateMasterPlugin(siteUrl, cookies);
 
+  // Install & activate Hello Commerce (WooCommerce) or Hello Elementor (standard)
+  const themeSlug = options.includeWooCommerce ? "hello-commerce" : "hello-elementor";
+  const themeInstalled = await installAndActivateTheme(siteUrl, cookies, themeSlug);
+
   // Activate license with embed_public_key, create admins, and install all associated plugins
   const provisionResult = await provisionPluginsViaMasterRest(
     siteUrl,
@@ -379,6 +492,7 @@ export async function provisionHostingerWordPressSite(options: {
     adminUsername,
     adminPassword,
     adminEmail,
+    themeInstalled,
     adminsCreated: provisionResult.admins,
     pluginResults: provisionResult.results,
   };

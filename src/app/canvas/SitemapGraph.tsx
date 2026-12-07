@@ -3,7 +3,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { Loader2, ChevronDown, Search } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  Compass,
+  Loader2,
+  Plus,
+  Search,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
 import {
   Background,
   Controls,
@@ -24,14 +35,32 @@ import {
   type XYPosition,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import type { GeneratedSitemap, SitemapNodeData } from "@/types/sitemap";
+import type {
+  GeneratedSitemap,
+  SitemapArchitecturePlan,
+  SitemapNodeData,
+  SitemapSectionCard,
+} from "@/types/sitemap";
+import {
+  estimateNodeHeight,
+  RELUME_NODE_H_GAP,
+  RELUME_NODE_WIDTH,
+  RELUME_ROW_V_GAP,
+  ROOT_ID,
+  SITEMAP_MODEL,
+  type SitemapModelId,
+} from "@/utils/sitemap-prompt";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import BackButton from "@/app/BackButton";
 
 type CanvasNodeData = SitemapNodeData & {
   copyPreview?: string;
   copyStatus?: "saved" | "unsaved" | "none";
+  onAddChildPage?: (nodeId: string) => void;
+  onAddSection?: (nodeId: string) => void;
   onEditNode?: (nodeId: string) => void;
+  onOpenStrategy?: () => void;
+  onSelectSection?: (nodeId: string, sectionIndex: number) => void;
 };
 
 type GenerateResponse = {
@@ -136,104 +165,245 @@ const REFINE_LOADING_MESSAGES: Record<RefineMode, string[]> = {
   "bullet-points": ["• Turning selection into bullet points...", "✨ Tightening the list..."],
 };
 
-// ─── Section pill colours (dark-safe) ────────────────────────────────────────
-const SECTION_COLORS = [
-  "bg-[#a3b840]/15 text-[#c8db5a]",
-  "bg-sky-900/40 text-sky-300",
-  "bg-violet-900/40 text-violet-300",
-  "bg-rose-900/40 text-rose-300",
-  "bg-amber-900/40 text-amber-300",
-];
+// ─── Relume-Style Section Helpers ───────────────────────────────────────────
+function getNodeSectionCards(data: SitemapNodeData): SitemapSectionCard[] {
+  if (Array.isArray(data.sectionCards) && data.sectionCards.length > 0) {
+    return data.sectionCards;
+  }
+  return (data.sections ?? []).map((title, index) => ({
+    id: `sec-${index + 1}`,
+    title,
+    description: "",
+  }));
+}
 
-// ─── Node Card ────────────────────────────────────────────────────────────────
+// ─── Relume-Inspired Node Card ──────────────────────────────────────────────
 function SitemapNode({ data, id, selected }: NodeProps<Node<CanvasNodeData>>) {
-  const sections = data.sections ?? [];
+  const sectionCards = getNodeSectionCards(data);
   const isRoot = id === ROOT_ID;
+
+  if (isRoot) {
+    return (
+      <div
+        className={`w-[300px] rounded-2xl border bg-[#1c2118] p-4 shadow-xl transition-all ${
+          selected
+            ? "border-[#a3b840] shadow-[#a3b840]/25"
+            : "border-[#3c4430] shadow-black/45"
+        }`}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#a3b840]/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#c8db5a]">
+              Sitemap Root
+            </span>
+            <h3 className="mt-2 text-base font-bold leading-tight tracking-[-0.02em] text-[#f3f4ec]">
+              {data.title}
+            </h3>
+          </div>
+          <div className="nodrag nopan flex items-center gap-1.5">
+            {data.architecture ? (
+              <button
+                aria-label="Open strategy brief"
+                className="rounded-lg border border-[#a3b840]/35 bg-[#a3b840]/10 px-2 py-1 text-[10px] font-semibold text-[#c8db5a] transition hover:bg-[#a3b840]/20"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  data.onOpenStrategy?.();
+                }}
+                type="button"
+              >
+                Strategy
+              </button>
+            ) : null}
+            <button
+              aria-label="Edit project overview context"
+              className="rounded-lg border border-white/10 px-2 py-1 text-[10px] font-semibold text-white/55 transition hover:border-[#a3b840]/40 hover:text-[#a3b840]"
+              onClick={(event) => {
+                event.stopPropagation();
+                data.onEditNode?.(id);
+              }}
+              type="button"
+            >
+              Context
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-3 flex items-center justify-between gap-2 border-t border-white/8 pt-2.5">
+          <span className="font-mono text-[10px] text-white/35">{data.path}</span>
+          <button
+            className="nodrag nopan inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[10px] font-semibold text-white/75 transition hover:border-[#a3b840]/40 hover:text-[#c8db5a]"
+            onClick={(event) => {
+              event.stopPropagation();
+              data.onAddChildPage?.(id);
+            }}
+            type="button"
+          >
+            <Plus className="h-3 w-3" />
+            Add page
+          </button>
+        </div>
+
+        <Handle
+          className="!h-2.5 !w-2.5 !border-2 !border-[#1c2118] !bg-[#a3b840]"
+          position={Position.Bottom}
+          type="source"
+        />
+      </div>
+    );
+  }
 
   return (
     <div
-      className={`w-52 rounded-2xl border shadow-xl transition-all ${
+      className={`w-[300px] rounded-2xl border bg-[#1b1d18] transition-all ${
         selected
-          ? "border-[#a3b840] shadow-[#a3b840]/25"
-          : isRoot
-          ? "border-[#3d4232] shadow-black/40"
-          : "border-[#2d2e28] shadow-black/30"
-      } ${isRoot ? "bg-[#1e221a]" : "bg-[#222420]"}`}
+          ? "border-[#a3b840] shadow-2xl shadow-[#a3b840]/20 ring-1 ring-[#a3b840]/40"
+          : "border-[#2d3026] shadow-xl shadow-black/40"
+      }`}
     >
       <Handle
-        className="!h-2 !w-2 !border-2 !border-[#222420] !bg-[#a3b840]"
+        className="!h-2.5 !w-2.5 !border-2 !border-[#1b1d18] !bg-[#a3b840]"
         position={Position.Top}
         type="target"
       />
 
-      {/* Header */}
-      <div className="border-b border-white/8 px-3 pb-2 pt-3">
+      {/* Page Header */}
+      <div className="border-b border-white/10 px-3.5 py-3">
         <div className="flex items-start justify-between gap-2">
-          <h3
-            className={`text-sm font-bold leading-tight tracking-[-0.02em] ${
-              isRoot ? "text-[#a3b840]" : "text-[#e8eae0]"
-            }`}
-          >
-            {data.title}
-          </h3>
-          <button
-            aria-label={isRoot ? "Edit project overview context" : "Edit page copy"}
-            className="nodrag nopan shrink-0 rounded-md border border-white/10 px-1.5 py-1 text-[10px] font-semibold text-white/40 transition hover:border-[#a3b840]/40 hover:text-[#a3b840]"
-            onClick={(event) => {
-              event.stopPropagation();
-              data.onEditNode?.(id);
-            }}
-            type="button"
-          >
-            Edit
-          </button>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <h3 className="truncate text-[14px] font-bold leading-tight tracking-[-0.02em] text-[#f3f4ec]">
+                {data.title}
+              </h3>
+              {data.phase === "phase-2" ? (
+                <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-amber-300">
+                  Phase 2
+                </span>
+              ) : null}
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+              <span className="inline-block max-w-full truncate rounded-md bg-white/8 px-1.5 py-0.5 font-mono text-[10px] font-medium text-white/50">
+                {data.path}
+              </span>
+              {data.nodeType ? (
+                <span className="truncate rounded-md bg-white/5 px-1.5 py-0.5 text-[9px] font-medium text-white/40">
+                  {data.nodeType}
+                </span>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="nodrag nopan flex shrink-0 items-center gap-1">
+            <button
+              aria-label="Edit page and sections"
+              className="rounded-md border border-white/10 px-2 py-1 text-[10px] font-semibold text-white/55 transition hover:border-[#a3b840]/45 hover:text-[#c8db5a]"
+              onClick={(event) => {
+                event.stopPropagation();
+                data.onEditNode?.(id);
+              }}
+              type="button"
+            >
+              Edit
+            </button>
+            <button
+              aria-label="Add child page"
+              className="rounded-md border border-white/10 p-1 text-white/45 transition hover:border-[#a3b840]/45 hover:text-[#c8db5a]"
+              onClick={(event) => {
+                event.stopPropagation();
+                data.onAddChildPage?.(id);
+              }}
+              title="Add child page"
+              type="button"
+            >
+              <Plus className="h-3 w-3" />
+            </button>
+          </div>
         </div>
-        {!isRoot && data.purpose ? (
-          <p className="mt-2 line-clamp-3 text-[10px] leading-4 text-white/45">
+
+        {data.purpose ? (
+          <p className="mt-2 line-clamp-2 text-[11px] leading-[1.4] text-white/50">
             {data.purpose}
           </p>
         ) : null}
       </div>
 
-      {/* Sub-sections */}
-      {!isRoot && sections.length > 0 && (
-        <div className="flex flex-col gap-1 px-3 py-2">
-          {sections.map((section, i) => (
+      {/* Relume-style Stacked Section Cards */}
+      <div className="flex flex-col gap-2 p-2.5">
+        {sectionCards.length > 0 ? (
+          sectionCards.map((section, i) => (
             <div
-              key={i}
-              className={`rounded-lg px-2 py-1 text-[11px] font-medium ${
-                SECTION_COLORS[i % SECTION_COLORS.length]
-              }`}
+              key={section.id || `${id}-sec-${i}`}
+              className="nodrag group/sec rounded-xl border border-white/10 bg-[#131511] px-3 py-2.5 text-left transition hover:border-[#a3b840]/45 hover:bg-[#161913]"
+              onClick={(event) => {
+                event.stopPropagation();
+                data.onSelectSection?.(id, i);
+              }}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  data.onSelectSection?.(id, i);
+                }
+              }}
             >
-              {section}
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-[12px] font-semibold leading-snug text-[#eef0e6]">
+                  {section.title}
+                </span>
+                {section.format ? (
+                  <span className="shrink-0 rounded bg-[#a3b840]/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-[#c8db5a]">
+                    {section.format}
+                  </span>
+                ) : null}
+              </div>
+              {section.description ? (
+                <p className="mt-1 line-clamp-4 text-[11px] leading-[1.45] text-white/55">
+                  {section.description}
+                </p>
+              ) : null}
+              {section.ctaDestination ? (
+                <p className="mt-1.5 truncate text-[10px] font-medium text-[#a3b840]/80">
+                  → {section.ctaDestination}
+                </p>
+              ) : null}
             </div>
-          ))}
-        </div>
-      )}
+          ))
+        ) : (
+          <div className="rounded-xl border border-dashed border-white/10 px-3 py-3 text-center text-[11px] text-white/35">
+            No sections yet
+          </div>
+        )}
 
-      {/* Path pill */}
-      <div className="px-3 pb-3 pt-1">
-        <span className="inline-block max-w-full truncate rounded-full bg-white/8 px-2 py-0.5 text-[9px] font-medium text-white/35">
-          {data.path}
-        </span>
+        <button
+          className="nodrag nopan flex w-full items-center justify-center gap-1 rounded-xl border border-dashed border-white/15 bg-white/[0.02] py-1.5 text-[11px] font-medium text-white/45 transition hover:border-[#a3b840]/45 hover:bg-[#a3b840]/8 hover:text-[#c8db5a]"
+          onClick={(event) => {
+            event.stopPropagation();
+            data.onAddSection?.(id);
+          }}
+          type="button"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          Add section
+        </button>
       </div>
 
-      {!isRoot && data.copyPreview && (
-        <div className="border-t border-white/8 px-3 py-2">
+      {data.copyPreview && (
+        <div className="border-t border-white/8 px-3.5 py-2.5">
           <div className="mb-1 flex items-center gap-1.5">
             <span className="h-1.5 w-1.5 rounded-full bg-[#a3b840]" />
             <span className="text-[9px] font-bold uppercase tracking-wide text-[#a3b840]">
               Copy saved
             </span>
           </div>
-          <p className="line-clamp-3 text-[10px] leading-4 text-white/45">
+          <p className="line-clamp-2 text-[10px] leading-4 text-white/45">
             {data.copyPreview}
           </p>
         </div>
       )}
 
       <Handle
-        className="!h-2 !w-2 !border-2 !border-[#222420] !bg-[#a3b840]"
+        className="!h-2.5 !w-2.5 !border-2 !border-[#1b1d18] !bg-[#a3b840]"
         position={Position.Bottom}
         type="source"
       />
@@ -243,10 +413,36 @@ function SitemapNode({ data, id, selected }: NodeProps<Node<CanvasNodeData>>) {
 
 const nodeTypes = { sitemap: SitemapNode };
 
-const NODE_WIDTH = 220;
-const NODE_H_GAP = 40;
-const NODE_V_GAP = 180;
-const ROOT_ID = "sitemap-root";
+function SitemapModelSelect({
+  id,
+  onChange,
+  value,
+}: {
+  id: string;
+  onChange: (value: SitemapModelId) => void;
+  value: SitemapModelId;
+}) {
+  return (
+    <div>
+      <label className="block text-[11px] font-semibold text-white/55" htmlFor={id}>
+        AI Model
+      </label>
+      <select
+        className="mt-1.5 w-full rounded-xl border border-white/10 bg-[#111310] px-3 py-2 text-xs font-medium text-[#e8eae0] outline-none transition focus:border-[#a3b840]/50"
+        id={id}
+        onChange={(e) => onChange(e.target.value as SitemapModelId)}
+        value={value}
+      >
+        <option value="gpt-5.4-mini">GPT-5.4 Mini (Fast · Default)</option>
+        <option value="gpt-5.4">GPT-5.4 (Deep · ~2 min)</option>
+      </select>
+    </div>
+  );
+}
+
+const NODE_WIDTH = RELUME_NODE_WIDTH;
+const NODE_H_GAP = RELUME_NODE_H_GAP;
+const NODE_V_GAP = RELUME_ROW_V_GAP;
 
 type ContextMenuState =
   | { type: "pane"; x: number; y: number; flowPosition: XYPosition }
@@ -432,8 +628,24 @@ function applyGeneratedCopySections(
   }
 
   return currentNodes.map((node) => {
+    if (node.data.sectionCards && node.data.sectionCards.length > 0) {
+      return node;
+    }
     const sections = sectionsByNodeId.get(node.id) ?? sectionsByPath.get(node.data.path);
-    return sections ? { ...node, data: { ...node.data, sections } } : node;
+    return sections
+      ? {
+          ...node,
+          data: {
+            ...node.data,
+            sections,
+            sectionCards: sections.map((title, idx) => ({
+              id: `${node.id}-sec-${idx + 1}`,
+              title,
+              description: "",
+            })),
+          },
+        }
+      : node;
   });
 }
 
@@ -514,13 +726,40 @@ function layoutSitemapNodes(nodes: Node<SitemapNodeData>[], edges: Edge[]) {
     return subtreeWidth.get(id)!;
   }
 
+  const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  const maxHeightByDepth = new Map<number, number>();
+  const measured = new Set<string>();
+
+  function measureDepth(id: string, depth: number) {
+    if (measured.has(id)) return;
+    measured.add(id);
+    const node = nodeById.get(id);
+    const height = estimateNodeHeight(node?.data ?? {}, id === ROOT_ID);
+    maxHeightByDepth.set(depth, Math.max(maxHeightByDepth.get(depth) ?? 0, height));
+    for (const kid of (children.get(id) ?? []).filter((k) => nodeIds.has(k))) {
+      measureDepth(kid, depth + 1);
+    }
+  }
+
+  for (const rootId of orderedRoots) {
+    measureDepth(rootId, 0);
+  }
+
+  const maxDepth = Math.max(0, ...Array.from(maxHeightByDepth.keys()));
+  const rowYByDepth = new Map<number, number>();
+  let currentY = 0;
+  for (let d = 0; d <= maxDepth; d++) {
+    rowYByDepth.set(d, currentY);
+    currentY += (maxHeightByDepth.get(d) ?? 180) + NODE_V_GAP;
+  }
+
   const positions = new Map<string, XYPosition>();
   const assigned = new Set<string>();
 
   function assignPositions(id: string, centerX: number, depth: number) {
     if (assigned.has(id)) return;
     assigned.add(id);
-    positions.set(id, { x: centerX - NODE_WIDTH / 2, y: depth * NODE_V_GAP });
+    positions.set(id, { x: centerX - NODE_WIDTH / 2, y: rowYByDepth.get(depth) ?? depth * 360 });
 
     const kids = (children.get(id) ?? []).filter((kid) => nodeIds.has(kid));
     if (kids.length === 0) return;
@@ -580,7 +819,13 @@ function cloneGraphSnapshot(snapshot: GraphSnapshot): GraphSnapshot {
     edges: snapshot.edges.map((edge) => ({ ...edge })),
     nodes: snapshot.nodes.map((node) => ({
       ...node,
-      data: { ...node.data, sections: node.data.sections ? [...node.data.sections] : undefined },
+      data: {
+        ...node.data,
+        sections: node.data.sections ? [...node.data.sections] : undefined,
+        sectionCards: node.data.sectionCards
+          ? node.data.sectionCards.map((card) => ({ ...card }))
+          : undefined,
+      },
       position: { ...node.position },
     })),
     selectedId: snapshot.selectedId,
@@ -652,7 +897,12 @@ export default function SitemapGraph({
   const [sitemapId, setSitemapId] = useState(initialSitemapId);
   const [projectName, setProjectName] = useState(initialProjectName);
   const [projectOptions, setProjectOptions] = useState(initialProjects);
-  const [strategy, setStrategy] = useState("");
+  const [strategy, setStrategy] = useState(() => {
+    const root = initialNodes.find((n) => n.id === ROOT_ID);
+    return root?.data.architecture?.strategySnapshot ?? "";
+  });
+  const [isStrategyDrawerOpen, setIsStrategyDrawerOpen] = useState(false);
+  const [selectedSectionIndex, setSelectedSectionIndex] = useState<number | null>(null);
   const [notice, setNotice] = useState("");
   const [copyNotice, setCopyNotice] = useState("Select a page to generate or edit copy.");
   const [selectedId, setSelectedId] = useState(initialNodes[0]?.id ?? "");
@@ -694,6 +944,7 @@ export default function SitemapGraph({
   const [activeCopyAction, setActiveCopyAction] = useState<string | null>(null);
   const [activeRefineMode, setActiveRefineMode] = useState<RefineMode | null>(null);
   const [sitemapLoadingIndex, setSitemapLoadingIndex] = useState(0);
+  const [sitemapModel, setSitemapModel] = useState<SitemapModelId>(SITEMAP_MODEL);
   const [sitemapFeedback, setSitemapFeedback] = useState("");
   const [isRegeneratingSitemap, setIsRegeneratingSitemap] = useState(false);
   const [copyLoadingIndex, setCopyLoadingIndex] = useState(0);
@@ -1027,6 +1278,111 @@ export default function SitemapGraph({
 
   const savedCopyByPath = useMemo(() => copyByPath, [copyByPath]);
 
+  const addSectionToNode = useCallback(
+    (nodeId: string) => {
+      pushHistory();
+      setNodes((current) =>
+        current.map((node) => {
+          if (node.id !== nodeId) return node;
+          const cards = getNodeSectionCards(node.data);
+          const nextCard: SitemapSectionCard = {
+            id: `${node.id}-sec-${Date.now().toString(36)}`,
+            title: `Section ${cards.length + 1}`,
+            description: "Key message, visitor question addressed, and content requirements.",
+            format: "Cards",
+          };
+          const nextCards = [...cards, nextCard];
+          return {
+            ...node,
+            data: {
+              ...node.data,
+              sectionCards: nextCards,
+              sections: nextCards.map((c) => c.title),
+            },
+          };
+        }),
+      );
+      setSelectedId(nodeId);
+      setNodeEditorExpanded(true);
+      setNotice("Added section card.");
+    },
+    [pushHistory, setNodes],
+  );
+
+  const selectSectionOnNode = useCallback((nodeId: string, sectionIndex: number) => {
+    setSelectedId(nodeId);
+    setSelectedSectionIndex(sectionIndex);
+    setNodeEditorExpanded(true);
+  }, []);
+
+  const updateNodeSectionCard = useCallback(
+    (nodeId: string, sectionIndex: number, patch: Partial<SitemapSectionCard>) => {
+      setNodes((current) =>
+        current.map((node) => {
+          if (node.id !== nodeId) return node;
+          const cards = getNodeSectionCards(node.data);
+          const nextCards = cards.map((card, i) => (i === sectionIndex ? { ...card, ...patch } : card));
+          return {
+            ...node,
+            data: {
+              ...node.data,
+              sectionCards: nextCards,
+              sections: nextCards.map((c) => c.title),
+            },
+          };
+        }),
+      );
+    },
+    [setNodes],
+  );
+
+  const moveNodeSectionCard = useCallback(
+    (nodeId: string, sectionIndex: number, direction: -1 | 1) => {
+      pushHistory();
+      setNodes((current) =>
+        current.map((node) => {
+          if (node.id !== nodeId) return node;
+          const cards = [...getNodeSectionCards(node.data)];
+          const targetIndex = sectionIndex + direction;
+          if (targetIndex < 0 || targetIndex >= cards.length) return node;
+          const [moved] = cards.splice(sectionIndex, 1);
+          cards.splice(targetIndex, 0, moved);
+          return {
+            ...node,
+            data: {
+              ...node.data,
+              sectionCards: cards,
+              sections: cards.map((c) => c.title),
+            },
+          };
+        }),
+      );
+    },
+    [pushHistory, setNodes],
+  );
+
+  const removeNodeSectionCard = useCallback(
+    (nodeId: string, sectionIndex: number) => {
+      pushHistory();
+      setNodes((current) =>
+        current.map((node) => {
+          if (node.id !== nodeId) return node;
+          const cards = getNodeSectionCards(node.data).filter((_, i) => i !== sectionIndex);
+          return {
+            ...node,
+            data: {
+              ...node.data,
+              sectionCards: cards,
+              sections: cards.map((c) => c.title),
+            },
+          };
+        }),
+      );
+      setSelectedSectionIndex(null);
+    },
+    [pushHistory, setNodes],
+  );
+
   const flowNodes = useMemo<Node<CanvasNodeData>[]>(() => {
     return nodes.map((node) => {
       const savedCopy = savedCopyByPath[node.data.path];
@@ -1038,10 +1394,87 @@ export default function SitemapGraph({
           copyPreview: savedCopy?.content ? getCopyPreview(savedCopy.content) : undefined,
           copyStatus: savedCopy?.content ? "saved" : hasUnsaved ? "unsaved" : "none",
           onEditNode: openNodePanel,
+          onAddSection: addSectionToNode,
+          onSelectSection: selectSectionOnNode,
+          onOpenStrategy: () => setIsStrategyDrawerOpen(true),
+          onAddChildPage: (parentId: string) => {
+            const parent = nodes.find((n) => n.id === parentId);
+            const childId = getUniqueId("New Page", nodes);
+            pushHistory();
+            const siblingCount = edges.filter((e) => e.source === parentId).length;
+            const pos = parent
+              ? {
+                  x: parent.position.x + siblingCount * (NODE_WIDTH + NODE_H_GAP),
+                  y: parent.position.y + estimateNodeHeight(parent.data, parent.id === ROOT_ID) + NODE_V_GAP,
+                }
+              : { x: 0, y: 0 };
+            const defaultCards: SitemapSectionCard[] = [
+              {
+                id: `${childId}-sec-1`,
+                title: "Hero Header Section",
+                description: "Introduce this page's core promise and direct visitor to the main action.",
+                format: "Hero",
+              },
+              {
+                id: `${childId}-sec-2`,
+                title: "Key Information Section",
+                description: "Explain the primary offering, suitability, and supporting evidence.",
+                format: "Cards",
+              },
+              {
+                id: `${childId}-sec-3`,
+                title: "CTA Section",
+                description: "Encourage the visitor to take the primary conversion step.",
+                format: "CTA",
+              },
+              {
+                id: `${childId}-sec-4`,
+                title: "Footer",
+                description: "Navigation links, contact essentials, and legal utilities.",
+                format: "Footer",
+              },
+            ];
+            setNodes((current) => [
+              ...current,
+              {
+                id: childId,
+                type: "sitemap",
+                position: pos,
+                data: {
+                  title: "New Page",
+                  purpose: "",
+                  path: `/${childId}`,
+                  nodeType: "Standalone page",
+                  phase: "launch",
+                  sectionCards: defaultCards,
+                  sections: defaultCards.map((c) => c.title),
+                },
+              },
+            ]);
+            setEdges((current) => [
+              ...current,
+              { id: `${parentId}-${childId}`, source: parentId, target: childId, animated: false },
+            ]);
+            selectNode(childId);
+            setNodeEditorExpanded(true);
+            setNotice(parent ? `Added child page under ${parent.data.title}.` : "Added page.");
+          },
         },
       };
     });
-  }, [dirtyPaths, nodes, openNodePanel, savedCopyByPath]);
+  }, [
+    addSectionToNode,
+    dirtyPaths,
+    edges,
+    nodes,
+    openNodePanel,
+    pushHistory,
+    savedCopyByPath,
+    selectNode,
+    selectSectionOnNode,
+    setEdges,
+    setNodes,
+  ]);
 
   const applyGraphStructure = useCallback(
     (nextEdges: Edge[], message?: string) => {
@@ -1092,7 +1525,35 @@ export default function SitemapGraph({
             title,
             purpose: "",
             path: `/${id}`,
-            sections: ["Menu", "Hero", "Footer"],
+            nodeType: "Standalone page",
+            phase: "launch",
+            sectionCards: [
+              {
+                id: `${id}-sec-1`,
+                title: "Hero Header Section",
+                description: "Introduce this page's core promise and primary next step.",
+                format: "Hero",
+              },
+              {
+                id: `${id}-sec-2`,
+                title: "Overview Section",
+                description: "Address the visitor's primary question with clear proof.",
+                format: "Short text",
+              },
+              {
+                id: `${id}-sec-3`,
+                title: "CTA Section",
+                description: "Guide the visitor toward the main conversion action.",
+                format: "CTA",
+              },
+              {
+                id: `${id}-sec-4`,
+                title: "Footer",
+                description: "Site-wide navigation, contact essentials, and legal links.",
+                format: "Footer",
+              },
+            ],
+            sections: ["Hero Header Section", "Overview Section", "CTA Section", "Footer"],
           },
         },
       ]);
@@ -1928,6 +2389,7 @@ export default function SitemapGraph({
       setNotice(sitemapLoadingMessages[0]);
       const formData = new FormData();
       formData.append("brief", brief);
+      formData.append("model", sitemapModel);
       if (projectId) formData.append("projectId", projectId);
       if (!projectId && pdf) formData.append("pdf", pdf);
 
@@ -1955,22 +2417,21 @@ export default function SitemapGraph({
           }),
         );
       }
-setStrategy(data.sitemap.strategy);
-    historyRef.current = [];
-    historySignatureRef.current = "";
-    setHistoryDepth(0);
-    setNodes(data.nodes.map((node) => ({ ...node, type: "sitemap" })));
-    setEdges(data.edges);
-    if (data.nodes[0]) {
-      selectNode(data.nodes[0].id);
-    }
-    setHasGenerated(true);
-    setIsCopyPanelOpen(true);
-    setCopyPanelTab("styleGuide");
-    if (hasProjectContext) {
-      generateStyleGuide(true, data.sitemapId);
-    }
-    setNotice(`Sitemap ready — ${data.nodes.length} pages generated.`);
+      setStrategy(data.sitemap.strategy);
+      historyRef.current = [];
+      historySignatureRef.current = "";
+      setHistoryDepth(0);
+      setNodes(data.nodes.map((node) => ({ ...node, type: "sitemap" })));
+      setEdges(data.edges);
+      if (data.nodes[0]) {
+        selectNode(data.nodes[0].id);
+      }
+      setHasGenerated(true);
+      setIsCopyPanelOpen(false);
+      setNotice(`Sitemap ready — ${Math.max(0, data.nodes.length - 1)} pages & page flows generated.`);
+      window.requestAnimationFrame(() => {
+        void flowInstance?.fitView({ padding: 0.16, duration: 350 });
+      });
     });
   }
 
@@ -1988,7 +2449,7 @@ setStrategy(data.sitemap.strategy);
         const response = await fetch(`/api/sitemaps/${sitemapId}/regenerate`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ feedback: sitemapFeedback }),
+          body: JSON.stringify({ feedback: sitemapFeedback, model: sitemapModel }),
         });
         const data = (await response.json()) as {
           nodes?: Node<SitemapNodeData>[];
@@ -2012,7 +2473,10 @@ setStrategy(data.sitemap.strategy);
         setHistoryDepth(0);
         setNodes(data.nodes.map((node) => ({ ...node, type: "sitemap" })));
         setEdges(data.edges ?? []);
-        setNotice(`Sitemap regenerated — ${data.nodes.length} pages.`);
+        setNotice(`Sitemap regenerated — ${Math.max(0, data.nodes.length - 1)} pages.`);
+        window.requestAnimationFrame(() => {
+          void flowInstance?.fitView({ padding: 0.16, duration: 350 });
+        });
       } catch {
         setNotice("Sitemap regeneration failed.");
       } finally {
@@ -2043,11 +2507,17 @@ setStrategy(data.sitemap.strategy);
     );
   }
 
+  const architecturePlan = useMemo<SitemapArchitecturePlan | null>(() => {
+    const root = nodes.find((n) => n.id === ROOT_ID);
+    return root?.data.architecture ?? null;
+  }, [nodes]);
+
   function initCanvas() {
     setSitemapId("");
     setProjectId(initialProjectId);
     setProjectName(initialProjectName);
     setStrategy("");
+    setIsStrategyDrawerOpen(false);
     setCopies([]);
     setDraftsByPath({});
     setDirtyPaths(new Set());
@@ -2170,10 +2640,33 @@ setStrategy(data.sitemap.strategy);
           ) : null}
         </div>
         {hasGenerated && (
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             {(copyLoadingText || copyNotice) && (
-              <span className="text-[11px] text-white/45">{copyLoadingText || copyNotice}</span>
+              <span className="hidden text-[11px] text-white/45 xl:inline">
+                {copyLoadingText || copyNotice}
+              </span>
             )}
+            <button
+              className="rounded-full border border-white/10 px-3 py-1.5 text-[11px] font-semibold text-white/55 transition hover:border-[#a3b840]/40 hover:text-[#c8db5a]"
+              onClick={autoArrange}
+              type="button"
+            >
+              Auto-layout
+            </button>
+            {architecturePlan ? (
+              <button
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition ${
+                  isStrategyDrawerOpen
+                    ? "border-[#a3b840] bg-[#a3b840]/15 text-[#c8db5a]"
+                    : "border-white/10 text-white/60 hover:border-[#a3b840]/40 hover:text-[#c8db5a]"
+                }`}
+                onClick={() => setIsStrategyDrawerOpen((open) => !open)}
+                type="button"
+              >
+                <Compass className="h-3.5 w-3.5" />
+                Strategy Brief
+              </button>
+            ) : null}
             <button
               className="rounded-full border border-white/10 px-3 py-1.5 text-[11px] font-semibold text-white/50 transition hover:border-[#a3b840]/40 hover:text-[#a3b840] disabled:cursor-not-allowed disabled:opacity-35"
               disabled={isSaving || nodes.length === 0}
@@ -2432,6 +2925,14 @@ setStrategy(data.sitemap.strategy);
                   type="file"
                 />
 
+                <div className="mt-3">
+                  <SitemapModelSelect
+                    id="sitemap-model-generate"
+                    onChange={setSitemapModel}
+                    value={sitemapModel}
+                  />
+                </div>
+
                 <button
                   className="motion-lift mt-3 w-full rounded-full bg-[#a3b840] px-4 py-2.5 text-xs font-bold tracking-wide text-[#1a1c16] shadow-lg shadow-[#a3b840]/20 transition hover:bg-[#b5cc4a] active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-40"
                   disabled={
@@ -2515,8 +3016,20 @@ setStrategy(data.sitemap.strategy);
 
                   {selectedNode.id !== ROOT_ID ? (
                     <>
+                      <label className="mt-3 block text-xs font-semibold text-white/55" htmlFor="nodeType">
+                        Page type
+                      </label>
+                      <input
+                        className="mt-1.5 w-full rounded-xl border border-white/8 bg-white/5 px-3 py-2 text-xs text-[#e8eae0] outline-none focus:border-[#a3b840]/50"
+                        id="nodeType"
+                        onChange={(e) => updateSelectedNode("nodeType", e.target.value)}
+                        onFocus={pushHistory}
+                        placeholder="Standalone page, Collection, Detail template…"
+                        value={selectedNode.data.nodeType ?? ""}
+                      />
+
                       <label className="mt-3 block text-xs font-semibold text-white/55" htmlFor="purpose">
-                        Purpose
+                        Purpose & Primary Job
                       </label>
                       <textarea
                         className="mt-1.5 min-h-20 w-full resize-y rounded-xl border border-white/8 bg-white/5 px-3 py-2 text-xs leading-5 text-[#e8eae0] outline-none focus:border-[#a3b840]/50"
@@ -2525,6 +3038,18 @@ setStrategy(data.sitemap.strategy);
                         onFocus={pushHistory}
                         placeholder="High-level intent for this page"
                         value={selectedNode.data.purpose ?? ""}
+                      />
+
+                      <label className="mt-3 block text-xs font-semibold text-white/55" htmlFor="primaryAction">
+                        Primary action
+                      </label>
+                      <input
+                        className="mt-1.5 w-full rounded-xl border border-white/8 bg-white/5 px-3 py-2 text-xs text-[#e8eae0] outline-none focus:border-[#a3b840]/50"
+                        id="primaryAction"
+                        onChange={(e) => updateSelectedNode("primaryAction", e.target.value)}
+                        onFocus={pushHistory}
+                        placeholder="Book consultation → /contact"
+                        value={selectedNode.data.primaryAction ?? ""}
                       />
                     </>
                   ) : null}
@@ -2540,25 +3065,104 @@ setStrategy(data.sitemap.strategy);
                     value={selectedNode.data.path}
                   />
 
-                  <label className="mt-3 block text-xs font-semibold text-white/55" htmlFor="sections">
-                    Sub-sections
-                    <span className="ml-1 font-normal text-white/30">(comma separated)</span>
-                  </label>
-                  <input
-                    className="mt-1.5 w-full rounded-xl border border-white/8 bg-white/5 px-3 py-2 text-xs text-[#e8eae0] outline-none focus:border-[#a3b840]/50"
-                    id="sections"
-                    onChange={(e) =>
-                      updateSelectedNode(
-                        "sections",
-                        e.target.value
-                          .split(",")
-                          .map((s) => s.trim())
-                          .filter(Boolean),
-                      )
-                    }
-                    onFocus={pushHistory}
-                    value={(selectedNode.data.sections ?? []).join(", ")}
-                  />
+                  {selectedNode.id !== ROOT_ID ? (
+                    <div className="mt-4 border-t border-white/8 pt-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-white/70">
+                          Page Sections ({getNodeSectionCards(selectedNode.data).length})
+                        </span>
+                        <button
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#a3b840]/35 bg-[#a3b840]/10 px-2 py-1 text-[10px] font-semibold text-[#c8db5a] transition hover:bg-[#a3b840]/20"
+                          onClick={() => addSectionToNode(selectedNode.id)}
+                          type="button"
+                        >
+                          <Plus className="h-3 w-3" />
+                          Add section
+                        </button>
+                      </div>
+
+                      <div className="mt-2.5 flex flex-col gap-2">
+                        {getNodeSectionCards(selectedNode.data).map((card, idx, list) => (
+                          <div
+                            key={card.id || idx}
+                            className={`rounded-xl border p-2.5 transition ${
+                              selectedSectionIndex === idx
+                                ? "border-[#a3b840]/60 bg-[#a3b840]/8"
+                                : "border-white/8 bg-[#121410]"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="text-[10px] font-bold text-white/35">
+                                #{idx + 1}
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  aria-label="Move section up"
+                                  className="rounded p-0.5 text-white/35 hover:bg-white/10 hover:text-white disabled:opacity-25"
+                                  disabled={idx === 0}
+                                  onClick={() => moveNodeSectionCard(selectedNode.id, idx, -1)}
+                                  type="button"
+                                >
+                                  <ArrowUp className="h-3 w-3" />
+                                </button>
+                                <button
+                                  aria-label="Move section down"
+                                  className="rounded p-0.5 text-white/35 hover:bg-white/10 hover:text-white disabled:opacity-25"
+                                  disabled={idx === list.length - 1}
+                                  onClick={() => moveNodeSectionCard(selectedNode.id, idx, 1)}
+                                  type="button"
+                                >
+                                  <ArrowDown className="h-3 w-3" />
+                                </button>
+                                <button
+                                  aria-label="Remove section"
+                                  className="rounded p-0.5 text-red-300/60 hover:bg-red-500/15 hover:text-red-300"
+                                  onClick={() => removeNodeSectionCard(selectedNode.id, idx)}
+                                  type="button"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </div>
+                            </div>
+
+                            <input
+                              className="mt-1.5 w-full rounded-lg border border-white/8 bg-white/5 px-2.5 py-1.5 text-xs font-semibold text-[#e8eae0] outline-none focus:border-[#a3b840]/50"
+                              onChange={(e) =>
+                                updateNodeSectionCard(selectedNode.id, idx, {
+                                  title: e.target.value,
+                                })
+                              }
+                              onFocus={pushHistory}
+                              placeholder="Section title"
+                              value={card.title}
+                            />
+                            <input
+                              className="mt-1.5 w-full rounded-lg border border-white/8 bg-white/5 px-2.5 py-1 text-[11px] text-[#c8db5a] outline-none placeholder:text-white/25 focus:border-[#a3b840]/50"
+                              onChange={(e) =>
+                                updateNodeSectionCard(selectedNode.id, idx, {
+                                  format: e.target.value,
+                                })
+                              }
+                              onFocus={pushHistory}
+                              placeholder="Format (e.g. Hero, Cards, Steps, FAQ, CTA Form)"
+                              value={card.format ?? ""}
+                            />
+                            <textarea
+                              className="mt-1.5 min-h-16 w-full resize-y rounded-lg border border-white/8 bg-white/5 px-2.5 py-1.5 text-[11px] leading-4 text-white/80 outline-none placeholder:text-white/25 focus:border-[#a3b840]/50"
+                              onChange={(e) =>
+                                updateNodeSectionCard(selectedNode.id, idx, {
+                                  description: e.target.value,
+                                })
+                              }
+                              onFocus={pushHistory}
+                              placeholder="Key message, visitor question, and content brief..."
+                              value={card.description}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
               {nodeEditorExpanded && !selectedNode && (
@@ -2754,6 +3358,11 @@ setStrategy(data.sitemap.strategy);
 
               {hasGenerated && nodes.length > 1 && (
                 <div className="mt-2 grid gap-2">
+                  <SitemapModelSelect
+                    id="sitemap-model-regenerate"
+                    onChange={setSitemapModel}
+                    value={sitemapModel}
+                  />
                   <textarea
                     className="w-full resize-y rounded-xl border border-white/8 bg-[#111310] p-2 text-xs text-[#e8eae0] outline-none placeholder:text-white/25 focus:border-[#a3b840]/50"
                     onChange={(e) => setSitemapFeedback(e.target.value)}
@@ -3311,6 +3920,195 @@ setStrategy(data.sitemap.strategy);
               )}
             </div>
           </div>
+        )}
+
+        {hasGenerated && isStrategyDrawerOpen && architecturePlan && (
+          <aside className="pointer-events-auto absolute right-0 top-14 z-30 flex h-[calc(100vh-3.5rem)] w-[min(38rem,100vw)] flex-col overflow-hidden border-l border-white/10 bg-[#1a1c16] text-[#e8eae0] shadow-2xl shadow-black/60">
+            <div className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-3.5">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-[#a3b840]" />
+                <div>
+                  <h2 className="text-sm font-bold tracking-tight text-[#f3f4ec]">
+                    Architecture & Strategy Brief
+                  </h2>
+                  <p className="text-[11px] text-white/45">
+                    Master architecture plan, navigation, journeys & missing inputs
+                  </p>
+                </div>
+              </div>
+              <button
+                aria-label="Close strategy drawer"
+                className="rounded-lg border border-white/10 p-1.5 text-white/50 transition hover:border-white/25 hover:text-white"
+                onClick={() => setIsStrategyDrawerOpen(false)}
+                type="button"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="canvas-scrollbar flex-1 space-y-4 overflow-y-auto p-5 text-xs">
+              <section className="rounded-2xl border border-white/8 bg-black/25 p-4">
+                <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#a3b840]">
+                  Strategy Snapshot
+                </h3>
+                <p className="mt-2 leading-5 text-white/80">
+                  {architecturePlan.strategySnapshot}
+                </p>
+                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                  {architecturePlan.organisingPrinciple ? (
+                    <div className="rounded-xl border border-white/8 bg-white/[0.03] p-2.5">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-white/40">
+                        Organising Principle
+                      </span>
+                      <p className="mt-1 text-xs font-medium text-[#e8eae0]">
+                        {architecturePlan.organisingPrinciple}
+                      </p>
+                    </div>
+                  ) : null}
+                  {architecturePlan.primaryConversion ? (
+                    <div className="rounded-xl border border-white/8 bg-white/[0.03] p-2.5">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-white/40">
+                        Primary Conversion
+                      </span>
+                      <p className="mt-1 text-xs font-medium text-[#e8eae0]">
+                        {architecturePlan.primaryConversion}
+                      </p>
+                    </div>
+                  ) : null}
+                </div>
+              </section>
+
+              <section className="rounded-2xl border border-white/8 bg-black/25 p-4">
+                <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#a3b840]">
+                  Navigation Plan
+                </h3>
+                <div className="mt-2.5 space-y-2.5">
+                  <div>
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-white/40">
+                      Header Links
+                    </span>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {architecturePlan.navigationPlan.header.map((item, i) => (
+                        <span
+                          key={i}
+                          className="rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[11px] text-[#e8eae0]"
+                        >
+                          {item}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-white/40">
+                      Primary Action CTA
+                    </span>
+                    <p className="mt-1 inline-block rounded-lg bg-[#a3b840]/15 px-2.5 py-1 text-[11px] font-semibold text-[#c8db5a]">
+                      {architecturePlan.navigationPlan.primaryAction}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-white/40">
+                      Footer Links
+                    </span>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {architecturePlan.navigationPlan.footer.map((item, i) => (
+                        <span
+                          key={i}
+                          className="rounded-lg border border-white/8 bg-black/30 px-2 py-0.5 text-[11px] text-white/60"
+                        >
+                          {item}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  {architecturePlan.navigationPlan.contextualNotes ? (
+                    <p className="text-[11px] leading-5 text-white/55">
+                      {architecturePlan.navigationPlan.contextualNotes}
+                    </p>
+                  ) : null}
+                </div>
+              </section>
+
+              {architecturePlan.keyJourneys.length > 0 ? (
+                <section className="rounded-2xl border border-white/8 bg-black/25 p-4">
+                  <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#a3b840]">
+                    Key Visitor Journeys
+                  </h3>
+                  <div className="mt-2.5 space-y-2">
+                    {architecturePlan.keyJourneys.map((journey, i) => (
+                      <div
+                        key={i}
+                        className="rounded-xl border border-white/8 bg-white/[0.03] p-3"
+                      >
+                        <div className="font-semibold text-[#f3f4ec]">{journey.task}</div>
+                        <div className="mt-1 text-[11px] text-white/55">
+                          <span className="text-white/40">Entry:</span> {journey.entry}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-white/75">
+                          <span className="text-white/40">Path:</span> {journey.path} →{" "}
+                          <span className="text-[#c8db5a]">{journey.destination}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+
+              <section className="rounded-2xl border border-white/8 bg-black/25 p-4">
+                <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#a3b840]">
+                  Scope Reconciliation
+                </h3>
+                <p className="mt-2 leading-5 text-white/75">{architecturePlan.scopeSummary}</p>
+              </section>
+
+              {architecturePlan.missingInputs.length > 0 ? (
+                <section className="rounded-2xl border border-white/8 bg-black/25 p-4">
+                  <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#a3b840]">
+                    Prioritised Missing Inputs & Decisions
+                  </h3>
+                  <div className="mt-2.5 space-y-2">
+                    {architecturePlan.missingInputs.map((input, i) => (
+                      <div
+                        key={i}
+                        className="flex items-start justify-between gap-3 rounded-xl border border-white/8 bg-white/[0.03] p-2.5"
+                      >
+                        <div>
+                          <p className="font-medium text-[#e8eae0]">{input.item}</p>
+                          <p className="mt-0.5 text-[11px] text-white/45">
+                            Affects: {input.affectedPages}
+                          </p>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            input.blocksLaunch
+                              ? "bg-red-500/20 text-red-300"
+                              : "bg-amber-500/15 text-amber-200"
+                          }`}
+                        >
+                          {input.blocksLaunch ? "Blocks launch" : "Recommended"}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+
+              {architecturePlan.validationPlan.length > 0 ? (
+                <section className="rounded-2xl border border-white/8 bg-black/25 p-4">
+                  <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#a3b840]">
+                    Validation Plan (Proposed — Not Yet Tested)
+                  </h3>
+                  <ul className="mt-2 list-disc space-y-1.5 pl-4 text-white/70">
+                    {architecturePlan.validationPlan.map((task, i) => (
+                      <li key={i} className="leading-5">
+                        {task}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+            </div>
+          </aside>
         )}
       </div>
     </main>

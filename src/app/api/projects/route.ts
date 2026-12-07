@@ -3,6 +3,9 @@ import { generateObject, jsonSchema } from "ai";
 import type { JSONSchema7 } from "ai";
 import { NextResponse } from "next/server";
 import { requireApiRole } from "@/utils/auth";
+import { runBackgroundCompanyResearch } from "@/utils/company-research";
+import { createDriveFolder, getGoogleDriveAccessToken } from "@/utils/google-drive";
+import { provisionAndNotifyProject } from "@/utils/provision-project";
 import { logServerError } from "@/utils/server-log";
 import { rateLimitByRequest } from "@/utils/rate-limit";
 import { createAdminClient } from "@/utils/supabase/server";
@@ -486,6 +489,8 @@ export async function POST(request: Request) {
   const briefText = String(formData.get("brief") ?? "").trim();
   const additionalDetails = String(formData.get("additional_details") ?? "").trim();
   const hasDocuments = String(formData.get("has_documents") ?? "") === "true";
+  const autoProvision = String(formData.get("auto_provision") ?? "") === "true";
+  const includeWooCommerce = String(formData.get("include_woocommerce") ?? "") === "true";
   const stagingBaseUrl = String(formData.get("staging_base_url") ?? "").trim();
   const startDate = String(formData.get("start_date") ?? "").trim() || todayDate();
 
@@ -527,6 +532,59 @@ export async function POST(request: Request) {
       submittedBrief: brief,
       strategy: strategyResult.strategy,
     });
+
+    if (autoProvision) {
+      const supabase = createAdminClient();
+      let driveFolderId: string | null = null;
+
+      const parentFolderId = process.env.GOOGLE_ONBOARDING_DRIVE_FOLDER_ID?.trim();
+      if (parentFolderId) {
+        try {
+          const accessToken = await getGoogleDriveAccessToken();
+          const folder = await createDriveFolder(accessToken, name, parentFolderId);
+          driveFolderId = folder.id;
+          if (folder.webViewLink) {
+            const updatedDetails = additionalDetails
+              ? `Google Drive Folder: ${folder.webViewLink}\n${additionalDetails}`
+              : `Google Drive Folder: ${folder.webViewLink}`;
+            await supabase
+              .from("projects")
+              .update({ additional_details: updatedDetails })
+              .eq("id", project.projectId);
+          }
+        } catch (driveErr) {
+          console.warn("[projects/create] Google Drive folder creation skipped:", driveErr);
+        }
+      }
+
+      if (process.env.HOSTINGER_API_TOKEN) {
+        void provisionAndNotifyProject(project.projectId, {
+          includeWooCommerce,
+        }).catch((provErr) => {
+          console.warn("[projects/create] Hostinger provision failed:", provErr);
+        });
+      }
+
+      const detectedUrls = extractUrls([stagingBaseUrl, briefText, additionalDetails].filter(Boolean).join("\n"));
+      const websiteUrl = stagingBaseUrl || detectedUrls[0];
+      if (websiteUrl || detectedUrls.length > 0) {
+        void runBackgroundCompanyResearch({
+          input: {
+            companyName: name,
+            industry: strategyResult.strategy.industry,
+            websiteUrl: websiteUrl || undefined,
+            socialLinks: detectedUrls.join("\n") || undefined,
+            businessSummary: strategyResult.strategy.summary,
+            websiteType: includeWooCommerce ? "ecommerce" : undefined,
+          },
+          projectId: project.projectId,
+          driveFolderId,
+        }).catch((resErr) => {
+          console.warn("[projects/create] Background company research skipped:", resErr);
+        });
+      }
+    }
+
     if (request.headers.get("accept")?.includes("text/html")) {
       return NextResponse.redirect(new URL(`/projects/${project.projectId}`, request.url), 303);
     }

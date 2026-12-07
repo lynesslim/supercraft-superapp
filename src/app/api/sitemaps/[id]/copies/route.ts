@@ -184,6 +184,20 @@ function buildChildrenMap(nodes: SitemapNode[], edges: SitemapEdge[]) {
   return children;
 }
 
+function formatPageSectionsForPrompt(data: SitemapNodeData) {
+  if (data.sectionCards && data.sectionCards.length > 0) {
+    return data.sectionCards
+      .map((card, index) => {
+        const formatTag = card.format ? ` [${card.format}]` : "";
+        const desc = card.description?.trim() ? `: ${card.description.trim()}` : "";
+        const cta = card.ctaDestination?.trim() ? ` (Next/CTA: ${card.ctaDestination.trim()})` : "";
+        return `${index + 1}. ${card.title}${formatTag}${desc}${cta}`;
+      })
+      .join("\n    ");
+  }
+  return (data.sections ?? []).join(", ") || "Not specified";
+}
+
 function buildSitemapContext(nodes: SitemapNode[], edges: SitemapEdge[]) {
   if (nodes.length === 0) return "No sitemap pages available.";
 
@@ -200,7 +214,7 @@ function buildSitemapContext(nodes: SitemapNode[], edges: SitemapEdge[]) {
     visited.add(node.id);
 
     const indent = "  ".repeat(depth);
-    const sections = (node.data.sections ?? []).join(", ") || "Not specified";
+    const sections = formatPageSectionsForPrompt(node.data);
     lines.push(`${indent}- ${node.data.title} (${node.data.path})`);
     if (node.data.purpose?.trim()) {
       lines.push(`${indent}  Purpose: ${node.data.purpose.trim()}`);
@@ -341,7 +355,7 @@ Page context:
 - Title: ${page.data.title}
 - Purpose: ${page.data.purpose?.trim() || "Not specified"}
 - Path: ${page.data.path}
-- Sections: ${(page.data.sections ?? []).join(", ") || "Not specified"}`;
+- Sections:\n    ${formatPageSectionsForPrompt(page.data)}`;
 }
 
 function buildRefinePrompt({
@@ -384,7 +398,7 @@ Page:
 - Title: ${page.data.title}
 - Purpose: ${page.data.purpose?.trim() || "Not specified"}
 - Path: ${page.data.path}
-- Sections: ${(page.data.sections ?? []).join(", ") || "Not specified"}
+- Sections:\n    ${formatPageSectionsForPrompt(page.data)}
 
 Refinement mode:
 ${mode}

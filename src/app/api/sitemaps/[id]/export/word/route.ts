@@ -193,7 +193,33 @@ function buildParagraphs({
     pushSpacer(paragraphs);
 
     if (!copy?.content?.trim()) {
-      paragraphs.push({ style: "Normal", text: "No web copy saved for this page yet." });
+      if (node.data.purpose?.trim()) {
+        paragraphs.push({ style: "FieldLabel", text: "Page Objective" });
+        paragraphs.push({ style: "Normal", text: node.data.purpose.trim() });
+      }
+      if (node.data.sectionCards && node.data.sectionCards.length > 0) {
+        paragraphs.push({ style: "Heading2", text: "PLANNED PAGE FLOW & SECTIONS" });
+        node.data.sectionCards.forEach((section, index) => {
+          const formatSuffix = section.format ? ` [${section.format}]` : "";
+          paragraphs.push({
+            style: "FieldLabel",
+            text: `${index + 1}. ${section.title}${formatSuffix}`,
+          });
+          if (section.description?.trim()) {
+            paragraphs.push({ style: "Normal", text: section.description.trim() });
+          }
+          if (section.ctaDestination?.trim()) {
+            paragraphs.push({ style: "LayoutType", text: `CTA / Next: ${section.ctaDestination.trim()}` });
+          }
+        });
+      } else if (node.data.sections && node.data.sections.length > 0) {
+        paragraphs.push({ style: "Heading2", text: "PLANNED SECTIONS" });
+        node.data.sections.forEach((section, index) => {
+          paragraphs.push({ style: "Normal", text: `${index + 1}. ${section}` });
+        });
+      } else {
+        paragraphs.push({ style: "Normal", text: "No web copy saved for this page yet." });
+      }
       return;
     }
 
