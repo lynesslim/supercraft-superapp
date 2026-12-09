@@ -29,6 +29,12 @@ function buildOnboardingBrief(body: Partial<OnboardingData>, industryValue: stri
   if (body.websiteType) lines.push(`Website Type: ${body.websiteType}`);
   if (body.primaryGoal?.trim()) lines.push(`Primary Goal: ${body.primaryGoal.trim()}`);
   if (body.websiteUrl?.trim()) lines.push(`Existing Website: ${body.websiteUrl.trim()}`);
+  if (body.websitePainPoints?.length) {
+    lines.push(`Current Website Pain Points: ${body.websitePainPoints.join(", ")}`);
+  }
+  if (body.websiteFeedback?.trim()) {
+    lines.push(`Current Website Feedback: ${body.websiteFeedback.trim()}`);
+  }
   if (body.socialLinks?.trim()) lines.push(`Social Links: ${body.socialLinks.trim()}`);
   if (body.materialsLink?.trim()) lines.push(`Materials Link: ${body.materialsLink.trim()}`);
   if (body.contactChannel?.trim()) lines.push(`Preferred Contact: ${body.contactChannel.trim()}`);

@@ -38,6 +38,8 @@ const INITIAL_DATA: OnboardingData = {
   industryDetails: "",
   hasOnlinePresence: null,
   websiteUrl: "",
+  websitePainPoints: [],
+  websiteFeedback: "",
   socialLinks: "",
   hasMaterials: null,
   materialsLink: "",
@@ -705,6 +707,8 @@ export default function OnboardingFlow() {
                       ...prev,
                       hasOnlinePresence: false,
                       websiteUrl: "",
+                      websitePainPoints: [],
+                      websiteFeedback: "",
                       socialLinks: "",
                     }));
                     setTimeout(handleNext, 180);
@@ -725,6 +729,60 @@ export default function OnboardingFlow() {
                     type="url"
                     value={data.websiteUrl}
                   />
+
+                  {data.websiteUrl.trim().length > 0 && (
+                    <div className="motion-fade-in rounded-2xl border border-white/10 bg-[#171914] p-4">
+                      <p className="text-sm font-semibold text-[#f3f4ec]">
+                        What are you not happy with on your current website?
+                      </p>
+                      <p className="mt-1 text-xs text-white/50">
+                        Pick any that apply or tell us what you&apos;d like to fix.
+                      </p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {[
+                          "Outdated design",
+                          "Hard to update",
+                          "Low enquiries / sales",
+                          "Slow or buggy",
+                          "Poor mobile view",
+                          "Unclear messaging",
+                        ].map((point) => {
+                          const selected = (data.websitePainPoints ?? []).includes(point);
+                          return (
+                            <button
+                              key={point}
+                              className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                                selected
+                                  ? "border-[#a3b840] bg-[#a3b840]/20 text-[#c8db5a]"
+                                  : "border-white/12 bg-[#111310] text-white/65 hover:border-white/25 hover:text-white"
+                              }`}
+                              onClick={() =>
+                                setData((prev) => {
+                                  const current = prev.websitePainPoints ?? [];
+                                  const next = current.includes(point)
+                                    ? current.filter((item) => item !== point)
+                                    : [...current, point];
+                                  return { ...prev, websitePainPoints: next };
+                                })
+                              }
+                              type="button"
+                            >
+                              {point}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <textarea
+                        className="mt-3 min-h-20 w-full resize-y rounded-xl border border-white/12 bg-[#111310] px-3.5 py-2.5 text-sm text-white placeholder:text-white/35 focus:border-[#a3b840] focus:outline-none"
+                        onChange={(e) =>
+                          setData((prev) => ({ ...prev, websiteFeedback: e.target.value }))
+                        }
+                        placeholder="Anything else bugging you about the current site? (optional)"
+                        value={data.websiteFeedback ?? ""}
+                      />
+                    </div>
+                  )}
+
                   <input
                     className="w-full rounded-xl border border-white/12 bg-[#171914] px-4 py-3 text-sm text-white placeholder:text-white/35 focus:border-[#a3b840] focus:outline-none"
                     onChange={(e) => setData((prev) => ({ ...prev, socialLinks: e.target.value }))}

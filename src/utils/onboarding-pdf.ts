@@ -147,6 +147,13 @@ export async function generateOnboardingPdf(
         : "No",
   );
   drawField("Website URL", data.websiteUrl);
+  const websiteIssues = [
+    ...(data.websitePainPoints ?? []),
+    ...(data.websiteFeedback?.trim() ? [data.websiteFeedback.trim()] : []),
+  ];
+  if (websiteIssues.length > 0) {
+    drawField("Current Website Issues", websiteIssues.join(" · "));
+  }
   drawField("Social Links", data.socialLinks);
 
   // 2. Brand Materials

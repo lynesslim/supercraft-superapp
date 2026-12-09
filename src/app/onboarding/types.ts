@@ -45,6 +45,8 @@ export interface OnboardingData {
   industryDetails: string;
   hasOnlinePresence: boolean | null;
   websiteUrl: string;
+  websitePainPoints?: string[];
+  websiteFeedback?: string;
   socialLinks: string;
   hasMaterials: boolean | null;
   materialsLink: string;
