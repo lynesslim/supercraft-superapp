@@ -51,6 +51,8 @@ export interface OnboardingData {
   hasMaterials: boolean | null;
   materialsLink: string;
   uploadedFiles: UploadedMaterial[];
+  logoFiles?: UploadedMaterial[];
+  logoLink?: string;
   businessSummary: string;
   websiteType: WebsiteType | "";
   primaryGoal: string;

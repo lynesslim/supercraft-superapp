@@ -44,6 +44,8 @@ const INITIAL_DATA: OnboardingData = {
   hasMaterials: null,
   materialsLink: "",
   uploadedFiles: [],
+  logoFiles: [],
+  logoLink: "",
   businessSummary: "",
   websiteType: "",
   primaryGoal: "",
@@ -70,6 +72,7 @@ type StepId =
   | "q3-presence"
   | "break-1"
   | "q4-materials"
+  | "q4b-logo"
   | "q5-summary"
   | "q6-type-goal"
   | "break-2"
@@ -87,6 +90,7 @@ const STEPS: StepId[] = [
   "q3-presence",
   "break-1",
   "q4-materials",
+  "q4b-logo",
   "q5-summary",
   "q6-type-goal",
   "break-2",
@@ -326,6 +330,8 @@ export default function OnboardingFlow() {
         return data.hasOnlinePresence !== null;
       case "q4-materials":
         return true; // Can upload OR click "I don't have these yet"
+      case "q4b-logo":
+        return true; // Skippable logo upload step
       case "q5-summary":
         return hasUploadedMaterials || data.businessSummary.trim().length > 0;
       case "q6-type-goal":
@@ -431,6 +437,35 @@ export default function OnboardingFlow() {
       hasMaterials: true,
       uploadedFiles: [...prev.uploadedFiles, ...next],
     }));
+  };
+
+  const handleLogoUpload = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    Array.from(files).forEach((file) => {
+      const itemId = `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const baseItem: UploadedMaterial = {
+        id: itemId,
+        name: file.name,
+        size: file.size,
+        type: file.type,
+      };
+      if (file.size <= 4 * 1024 * 1024) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const dataUrl = typeof reader.result === "string" ? reader.result : undefined;
+          setData((prev) => ({
+            ...prev,
+            logoFiles: [...(prev.logoFiles ?? []), { ...baseItem, dataUrl }],
+          }));
+        };
+        reader.readAsDataURL(file);
+      } else {
+        setData((prev) => ({
+          ...prev,
+          logoFiles: [...(prev.logoFiles ?? []), baseItem],
+        }));
+      }
+    });
   };
 
   const addReferenceLink = () => {
@@ -897,6 +932,97 @@ export default function OnboardingFlow() {
                 type="button"
               >
                 I don&apos;t have any of these yet — skip this step →
+              </button>
+            </div>
+          )}
+
+          {/* Q4b: Hi-Res Logo Upload */}
+          {currentStep === "q4b-logo" && (
+            <div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-[0.18em] text-[#a3b840]">
+                <Sparkles size={14} /> Brand Logo
+              </span>
+              <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-[#f3f4ec] sm:text-4xl">
+                Got your hi-res logo file handy?
+              </h1>
+              <p className="mt-2 text-sm text-white/55">
+                Upload a high-resolution PNG, SVG, AI, EPS, or PDF logo (transparent background if possible) so your site looks crisp everywhere.
+              </p>
+
+              <label className="mt-6 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-white/15 bg-[#171914] px-6 py-8 text-center transition hover:border-[#a3b840]/50 hover:bg-[#1b1e17]">
+                <Upload className="text-[#a3b840]" size={26} />
+                <p className="mt-3 text-sm font-semibold text-[#f3f4ec]">
+                  Click to upload logo file(s)
+                </p>
+                <p className="mt-1 text-xs text-white/45">
+                  SVG, PNG, AI, EPS, PDF, or WebP
+                </p>
+                <input
+                  accept=".svg,.png,.ai,.eps,.pdf,.webp,image/svg+xml,image/png,image/webp,application/pdf"
+                  className="hidden"
+                  multiple
+                  onChange={(e) => handleLogoUpload(e.target.files)}
+                  type="file"
+                />
+              </label>
+
+              {(data.logoFiles ?? []).length > 0 && (
+                <div className="mt-3 space-y-2">
+                  {(data.logoFiles ?? []).map((file) => (
+                    <div
+                      key={file.id}
+                      className="flex items-center justify-between rounded-xl border border-[#a3b840]/30 bg-[#a3b840]/10 px-3.5 py-2.5 text-xs"
+                    >
+                      <div className="flex items-center gap-2 truncate">
+                        <FileText className="shrink-0 text-[#a3b840]" size={15} />
+                        <span className="truncate font-medium text-white">{file.name}</span>
+                        <span className="text-white/45">({formatBytes(file.size)})</span>
+                      </div>
+                      <button
+                        className="text-white/45 hover:text-rose-400"
+                        onClick={() =>
+                          setData((prev) => ({
+                            ...prev,
+                            logoFiles: (prev.logoFiles ?? []).filter((f) => f.id !== file.id),
+                          }))
+                        }
+                        type="button"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="mt-4">
+                <input
+                  className="w-full rounded-xl border border-white/12 bg-[#171914] px-4 py-3 text-sm text-white placeholder:text-white/35 focus:border-[#a3b840] focus:outline-none"
+                  onChange={(e) =>
+                    setData((prev) => ({
+                      ...prev,
+                      logoLink: e.target.value,
+                    }))
+                  }
+                  placeholder="Or paste a Google Drive / Dropbox link to your logo"
+                  type="url"
+                  value={data.logoLink ?? ""}
+                />
+              </div>
+
+              <button
+                className="mt-4 inline-flex items-center gap-2 text-xs font-semibold text-white/50 underline decoration-white/20 underline-offset-4 transition hover:text-[#c8db5a]"
+                onClick={() => {
+                  setData((prev) => ({
+                    ...prev,
+                    logoFiles: [],
+                    logoLink: "",
+                  }));
+                  handleNext();
+                }}
+                type="button"
+              >
+                I don&apos;t have a hi-res logo yet — skip this step →
               </button>
             </div>
           )}

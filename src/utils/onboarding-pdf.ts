@@ -165,6 +165,13 @@ export async function generateOnboardingPdf(
       data.uploadedFiles.map((f) => `${f.name} (${Math.round(f.size / 1024)} KB)`).join(", "),
     );
   }
+  drawField("Logo Link", data.logoLink);
+  if (data.logoFiles?.length) {
+    drawField(
+      "Hi-Res Logo Files",
+      data.logoFiles.map((f) => `${f.name} (${Math.round(f.size / 1024)} KB)`).join(", "),
+    );
+  }
 
   // 3. Scope, Domain & Integrations
   drawSection("Website Scope & Domain");

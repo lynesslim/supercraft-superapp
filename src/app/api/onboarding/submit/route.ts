@@ -37,6 +37,7 @@ function buildOnboardingBrief(body: Partial<OnboardingData>, industryValue: stri
   }
   if (body.socialLinks?.trim()) lines.push(`Social Links: ${body.socialLinks.trim()}`);
   if (body.materialsLink?.trim()) lines.push(`Materials Link: ${body.materialsLink.trim()}`);
+  if (body.logoLink?.trim()) lines.push(`Logo Link: ${body.logoLink.trim()}`);
   if (body.contactChannel?.trim()) lines.push(`Preferred Contact: ${body.contactChannel.trim()}`);
   return lines.join("\n") || null;
 }
@@ -198,6 +199,23 @@ async function syncOnboardingToGoogleDrive(
         mimeType: file.type || parsed.mimeType,
         data: parsed.buffer,
         parentFolderId: materialsFolder.id,
+      });
+    }
+  }
+
+  // Upload any hi-res logo files (Step 4b)
+  const logoFilesWithData = (body.logoFiles ?? []).filter((f) => Boolean(f.dataUrl));
+  if (logoFilesWithData.length > 0) {
+    const logoFolder = await createDriveFolder(accessToken, "Brand Logo", folder.id);
+    for (const file of logoFilesWithData) {
+      if (!file.dataUrl) continue;
+      const parsed = parseDataUrl(file.dataUrl);
+      if (!parsed) continue;
+      await uploadFileToDrive(accessToken, {
+        name: file.name || "brand-logo",
+        mimeType: file.type || parsed.mimeType,
+        data: parsed.buffer,
+        parentFolderId: logoFolder.id,
       });
     }
   }
