@@ -594,9 +594,6 @@ export default function VisualCommenter({
       setIframeLoadSlow(false);
       return;
     }
-    if (pendingVisualTourStepRef.current) {
-      return;
-    }
     setIframeLoadSlow(false);
     try {
       const doc = iframeRef.current?.contentDocument;
@@ -904,7 +901,15 @@ export default function VisualCommenter({
     }
     pendingVisualTourStepRef.current = null;
 
-    activeCueIdxRef.current = -1;
+    const cues = currentWalkthroughStep.cues ?? [];
+    const firstCue = cues[0];
+    const startWithFirstCue = Boolean(
+      firstCue &&
+      (firstCue.atRatio ?? 0) <= 0.05 &&
+      firstCue.selector &&
+      firstCue.selector !== currentWalkthroughStep.selector,
+    );
+    activeCueIdxRef.current = startWithFirstCue ? 0 : -1;
     visualScrollStartedRef.current = false;
     setWalkthroughAudioTime(0);
     setWalkthroughAudioDuration(0);
@@ -942,14 +947,24 @@ export default function VisualCommenter({
       };
 
       pendingVisualTourStepRef.current = currentWalkthroughStep;
-      setIframeLoaded(false);
-      setIframeReloadNonce((n) => n + 1);
-      const stepSnapshot = currentWalkthroughStep;
-      visualTourFallbackTimerRef.current = window.setTimeout(() => {
-        if (pendingVisualTourStepRef.current?.id === stepSnapshot.id) {
-          startTourNow(stepSnapshot);
+      const win = iframeRef.current?.contentWindow;
+      if (win) {
+        setIframeLoaded(false);
+        try {
+          win.location.reload();
+        } catch {
+          startTourNow(currentWalkthroughStep);
+          return;
         }
-      }, 5000);
+        const stepSnapshot = currentWalkthroughStep;
+        visualTourFallbackTimerRef.current = window.setTimeout(() => {
+          if (pendingVisualTourStepRef.current?.id === stepSnapshot.id) {
+            startTourNow(stepSnapshot);
+          }
+        }, 2600);
+      } else {
+        startTourNow(currentWalkthroughStep);
+      }
       return;
     }
 
@@ -957,7 +972,9 @@ export default function VisualCommenter({
       type: "SC_WALKTHROUGH_FOCUS",
       selector: currentWalkthroughStep.selector,
       title: `${currentWalkthroughStep.order}. ${currentWalkthroughStep.title}`,
-      openSubmenu: false,
+      cueSelector: startWithFirstCue ? firstCue?.selector : undefined,
+      cueLabel: startWithFirstCue ? firstCue?.label : undefined,
+      openSubmenu: startWithFirstCue ? Boolean(firstCue?.openSubmenu) : false,
     });
 
     const audio = walkthroughAudioRef.current;
@@ -1003,7 +1020,6 @@ export default function VisualCommenter({
     }
     const cues = currentWalkthroughStep.cues ?? [];
     if (cues.length === 0 || walkthroughAudioDuration <= 0.2) return;
-    if (walkthroughAudioTime < 0.85 && !cues.some((c) => c.openSubmenu)) return;
 
     const ratio = (walkthroughAudioTime + 0.12) / walkthroughAudioDuration;
     let nextIdx = -1;
@@ -1073,7 +1089,7 @@ export default function VisualCommenter({
   }, [iframeLoaded, postToIframe]);
 
   const handleGenerateWalkthrough = useCallback(
-    async (enableAfterGenerate = true) => {
+    async (enableAfterGenerate = false) => {
       setWalkthroughGenerating(true);
       setWalkthroughError(null);
       setWalkthroughNotice(null);
@@ -1251,6 +1267,36 @@ export default function VisualCommenter({
     },
     [projectId, siteTarget, urlPath, walkthroughGuidance, walkthroughStepsDraft, walkthroughVoice],
   );
+
+  const handleDeleteWalkthrough = useCallback(async () => {
+    if (!window.confirm("Delete the saved walkthrough and voice files for this page?")) {
+      return;
+    }
+    setWalkthroughSaving(true);
+    setWalkthroughError(null);
+    setWalkthroughNotice(null);
+    try {
+      const normalized = normalizeCustomPath(urlPath);
+      const res = await fetch(
+        `/api/projects/${projectId}/walkthrough?path=${encodeURIComponent(normalized)}&target=${siteTarget}`,
+        { method: "DELETE" },
+      );
+      const json = (await res.json().catch(() => null)) as { deleted?: boolean; error?: string } | null;
+      if (!res.ok) {
+        throw new Error(json?.error || "Failed to delete walkthrough.");
+      }
+      if (walkthroughActiveRef.current) {
+        exitWalkthrough(false);
+      }
+      setWalkthrough(null);
+      setWalkthroughStepsDraft([]);
+      setWalkthroughNotice("Walkthrough deleted.");
+    } catch (err) {
+      setWalkthroughError(err instanceof Error ? err.message : "Unable to delete walkthrough.");
+    } finally {
+      setWalkthroughSaving(false);
+    }
+  }, [exitWalkthrough, projectId, siteTarget, urlPath]);
 
   // Clean up walkthrough state when navigating between pages
   useEffect(() => {
@@ -2178,8 +2224,8 @@ export default function VisualCommenter({
               <>
                 <button
                   className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-semibold transition ${rightPanelTab === "walkthrough" || walkthrough?.enabled
-                      ? "border-[#a3b840]/60 bg-[#a3b840]/15 text-[#c8db5a]"
-                      : "border-white/12 bg-[#111310] text-white/85 hover:border-[#a3b840]/50 hover:text-[#c8db5a]"
+                    ? "border-[#a3b840]/60 bg-[#a3b840]/15 text-[#c8db5a]"
+                    : "border-white/12 bg-[#111310] text-white/85 hover:border-[#a3b840]/50 hover:text-[#c8db5a]"
                     }`}
                   onClick={() => setRightPanelTab("walkthrough")}
                   type="button"
@@ -2457,8 +2503,8 @@ export default function VisualCommenter({
               <div className="grid grid-cols-2 border-b border-white/10 bg-[#111310] p-1.5 text-xs">
                 <button
                   className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 font-bold transition ${rightPanelTab === "comments"
-                      ? "bg-[#1e2119] text-[#f3f4ec] ring-1 ring-white/15"
-                      : "text-white/55 hover:text-white"
+                    ? "bg-[#1e2119] text-[#f3f4ec] ring-1 ring-white/15"
+                    : "text-white/55 hover:text-white"
                     }`}
                   onClick={() => setRightPanelTab("comments")}
                   type="button"
@@ -2468,8 +2514,8 @@ export default function VisualCommenter({
                 </button>
                 <button
                   className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 font-bold transition ${rightPanelTab === "walkthrough"
-                      ? "bg-[#1e2119] text-[#f3f4ec] ring-1 ring-[#a3b840]/45"
-                      : "text-white/55 hover:text-white"
+                    ? "bg-[#1e2119] text-[#f3f4ec] ring-1 ring-[#a3b840]/45"
+                    : "text-white/55 hover:text-white"
                     }`}
                   onClick={() => setRightPanelTab("walkthrough")}
                   type="button"
@@ -2492,32 +2538,40 @@ export default function VisualCommenter({
                       {siteTarget} · {normalizeCustomPath(urlPath)}
                     </p>
                   </div>
-                  {walkthroughStepsDraft.length > 0 && (
-                    <button
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#a3b840]/50 bg-[#a3b840]/15 px-3 py-1.5 text-xs font-bold text-[#c8db5a] transition hover:bg-[#a3b840]/25"
-                      onClick={startWalkthrough}
-                      type="button"
-                    >
-                      <Play size={12} />
-                      Preview
-                    </button>
+                  {(walkthroughStepsDraft.length > 0 || walkthrough) && (
+                    <div className="flex items-center gap-1.5">
+                      {walkthroughStepsDraft.length > 0 && (
+                        <button
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#a3b840]/50 bg-[#a3b840]/15 px-3 py-1.5 text-xs font-bold text-[#c8db5a] transition hover:bg-[#a3b840]/25"
+                          onClick={startWalkthrough}
+                          type="button"
+                        >
+                          <Play size={12} />
+                          Preview
+                        </button>
+                      )}
+                      <button
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-400/30 bg-red-500/10 px-2.5 py-1.5 text-xs font-semibold text-red-200 transition hover:bg-red-500/20 disabled:opacity-45"
+                        disabled={walkthroughSaving || walkthroughGenerating}
+                        onClick={() => void handleDeleteWalkthrough()}
+                        title="Delete saved walkthrough"
+                        type="button"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
                   )}
                 </div>
 
                 {/* Enable Toggle */}
                 <div className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#111310] p-3">
-                  <div>
-                    <p className="font-semibold text-[#f3f4ec]">Enable for clients on this page</p>
-                    <p className="mt-0.5 text-[11px] text-white/45">
-                      Prompts visitors on this page to start the guided tour.
-                    </p>
-                  </div>
+                  <p className="font-semibold text-[#f3f4ec]">Show to clients</p>
                   <button
                     aria-checked={Boolean(walkthrough?.enabled)}
                     aria-label="Toggle client walkthrough"
                     className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition disabled:opacity-50 ${walkthrough?.enabled
-                        ? "border-[#a3b840] bg-[#a3b840]"
-                        : "border-white/15 bg-white/10"
+                      ? "border-[#a3b840] bg-[#a3b840]"
+                      : "border-white/15 bg-white/10"
                       }`}
                     disabled={walkthroughSaving || walkthroughGenerating}
                     onClick={() => void handleToggleWalkthroughEnabled(!walkthrough?.enabled)}
@@ -2535,7 +2589,7 @@ export default function VisualCommenter({
                 <div className="space-y-3 rounded-xl border border-white/10 bg-[#111310] p-3">
                   <div>
                     <label className="mb-1 block font-semibold text-white/70" htmlFor="wt-voice">
-                      Narration Voice
+                      Voice
                     </label>
                     <select
                       className="w-full rounded-xl border border-white/12 bg-[#171914] px-3 py-2 text-xs text-white outline-none focus:border-[#a3b840]"
@@ -2553,45 +2607,44 @@ export default function VisualCommenter({
 
                   <div>
                     <label className="mb-1 block font-semibold text-white/70" htmlFor="wt-guidance">
-                      UX Guidance Notes (optional)
+                      Notes (optional)
                     </label>
                     <textarea
-                      className="min-h-20 w-full resize-y rounded-xl border border-white/12 bg-[#171914] p-2.5 text-xs leading-5 text-white placeholder:text-white/30 focus:border-[#a3b840] focus:outline-none"
+                      className="min-h-14 w-full resize-y rounded-xl border border-white/12 bg-[#171914] p-2.5 text-xs leading-5 text-white placeholder:text-white/30 focus:border-[#a3b840] focus:outline-none"
                       id="wt-guidance"
                       onChange={(e) => setWalkthroughGuidance(e.target.value)}
-                      placeholder="e.g. Highlight why we grouped services under the header dropdown and placed booking CTA in hero..."
+                      placeholder="Optional notes for the AI..."
                       value={walkthroughGuidance}
                     />
-                    <label className="mt-2.5 flex cursor-pointer items-center gap-2 rounded-lg border border-white/8 bg-[#171914] px-2.5 py-2 text-[11px] font-medium text-white/80">
-                      <input
-                        checked={walkthroughIncludeHeader}
-                        className="h-3.5 w-3.5 accent-[#a3b840]"
-                        onChange={(e) => setWalkthroughIncludeHeader(e.target.checked)}
-                        type="checkbox"
-                      />
-                      Include header site structure (auto-skips if no menu)
-                    </label>
-                    <label className="mt-1.5 flex cursor-pointer items-center gap-2 rounded-lg border border-white/8 bg-[#171914] px-2.5 py-2 text-[11px] font-medium text-white/80">
-                      <input
-                        checked={walkthroughIncludeVisualDirection}
-                        className="h-3.5 w-3.5 accent-[#a3b840]"
-                        onChange={(e) => setWalkthroughIncludeVisualDirection(e.target.checked)}
-                        type="checkbox"
-                      />
-                      Include visual direction &amp; animations showcase (reloads &amp; scrolls full page)
-                    </label>
-                    <label className="mt-1.5 flex cursor-pointer items-center gap-2 rounded-lg border border-white/8 bg-[#171914] px-2.5 py-2 text-[11px] font-medium text-white/80">
-                      <input
-                        checked={walkthroughIncludeFooter}
-                        className="h-3.5 w-3.5 accent-[#a3b840]"
-                        onChange={(e) => setWalkthroughIncludeFooter(e.target.checked)}
-                        type="checkbox"
-                      />
-                      Include footer section
-                    </label>
-                    <p className="mt-1.5 text-[10px] leading-4 text-white/40">
-                      Follows Intro → Header → Overall Strategy → Visual Direction → Hero → All Sections → Final CTA → Footer in plain Malaysian English.
-                    </p>
+                    <div className="mt-2 grid grid-cols-3 gap-1.5">
+                      <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/8 bg-[#171914] px-2 py-1.5 text-[11px] font-medium text-white/80">
+                        <input
+                          checked={walkthroughIncludeHeader}
+                          className="h-3.5 w-3.5 accent-[#a3b840]"
+                          onChange={(e) => setWalkthroughIncludeHeader(e.target.checked)}
+                          type="checkbox"
+                        />
+                        Header
+                      </label>
+                      <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/8 bg-[#171914] px-2 py-1.5 text-[11px] font-medium text-white/80">
+                        <input
+                          checked={walkthroughIncludeVisualDirection}
+                          className="h-3.5 w-3.5 accent-[#a3b840]"
+                          onChange={(e) => setWalkthroughIncludeVisualDirection(e.target.checked)}
+                          type="checkbox"
+                        />
+                        Visuals
+                      </label>
+                      <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/8 bg-[#171914] px-2 py-1.5 text-[11px] font-medium text-white/80">
+                        <input
+                          checked={walkthroughIncludeFooter}
+                          className="h-3.5 w-3.5 accent-[#a3b840]"
+                          onChange={(e) => setWalkthroughIncludeFooter(e.target.checked)}
+                          type="checkbox"
+                        />
+                        Footer
+                      </label>
+                    </div>
                   </div>
 
                   <button
@@ -2678,16 +2731,6 @@ export default function VisualCommenter({
                           }
                           placeholder="Stop title"
                           value={step.title}
-                        />
-                        <input
-                          className="w-full rounded-lg border border-white/10 bg-[#171914] px-2.5 py-1 text-[11px] text-[#c8db5a] focus:border-[#a3b840] focus:outline-none"
-                          onChange={(e) =>
-                            setWalkthroughStepsDraft((curr) =>
-                              curr.map((s, i) => (i === idx ? { ...s, uxPrinciple: e.target.value } : s)),
-                            )
-                          }
-                          placeholder="UX / UI Principle"
-                          value={step.uxPrinciple}
                         />
                         <textarea
                           className="min-h-20 w-full resize-y rounded-lg border border-white/10 bg-[#171914] p-2 text-xs leading-5 text-white/85 focus:border-[#a3b840] focus:outline-none"

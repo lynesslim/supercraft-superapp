@@ -145,3 +145,43 @@ export async function PATCH(
     walkthrough: mapWalkthroughRow(saved as Record<string, unknown>),
   });
 }
+
+export async function DELETE(
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
+  const authError = await requireApiRole(["superadmin", "employee"]);
+  if (authError) return authError;
+  const limited = rateLimitByRequest(request, "walkthrough:delete", {
+    limit: 30,
+    windowMs: 60_000,
+  });
+  if (limited) return limited;
+
+  const { id } = await context.params;
+  const { searchParams } = new URL(request.url);
+  const urlPath = normalizeWalkthroughPath(searchParams.get("path"));
+  const siteTarget = searchParams.get("target") === "live" ? "live" : "staging";
+  const supabase = createAdminClient();
+
+  const { error } = await supabase
+    .from("project_walkthroughs")
+    .delete()
+    .eq("project_id", id)
+    .eq("url_path", urlPath)
+    .eq("site_target", siteTarget);
+
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  const pathSlug = urlPath.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "home";
+  const folder = `${id}/${siteTarget}-${pathSlug}`;
+  const { data: files } = await supabase.storage.from("walkthrough-audio").list(folder, { limit: 100 });
+  if (files && files.length > 0) {
+    const paths = files.map((f) => `${folder}/${f.name}`);
+    await supabase.storage.from("walkthrough-audio").remove(paths);
+  }
+
+  return NextResponse.json({ deleted: true });
+}
