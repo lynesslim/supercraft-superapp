@@ -594,6 +594,9 @@ export default function VisualCommenter({
       setIframeLoadSlow(false);
       return;
     }
+    if (pendingVisualTourStepRef.current) {
+      return;
+    }
     setIframeLoadSlow(false);
     try {
       const doc = iframeRef.current?.contentDocument;
@@ -901,15 +904,7 @@ export default function VisualCommenter({
     }
     pendingVisualTourStepRef.current = null;
 
-    const cues = currentWalkthroughStep.cues ?? [];
-    const firstCue = cues[0];
-    const startWithFirstCue = Boolean(
-      firstCue &&
-      (firstCue.atRatio ?? 0) <= 0.05 &&
-      firstCue.selector &&
-      firstCue.selector !== currentWalkthroughStep.selector,
-    );
-    activeCueIdxRef.current = startWithFirstCue ? 0 : -1;
+    activeCueIdxRef.current = -1;
     visualScrollStartedRef.current = false;
     setWalkthroughAudioTime(0);
     setWalkthroughAudioDuration(0);
@@ -947,24 +942,14 @@ export default function VisualCommenter({
       };
 
       pendingVisualTourStepRef.current = currentWalkthroughStep;
-      const win = iframeRef.current?.contentWindow;
-      if (win) {
-        setIframeLoaded(false);
-        try {
-          win.location.reload();
-        } catch {
-          startTourNow(currentWalkthroughStep);
-          return;
+      setIframeLoaded(false);
+      setIframeReloadNonce((n) => n + 1);
+      const stepSnapshot = currentWalkthroughStep;
+      visualTourFallbackTimerRef.current = window.setTimeout(() => {
+        if (pendingVisualTourStepRef.current?.id === stepSnapshot.id) {
+          startTourNow(stepSnapshot);
         }
-        const stepSnapshot = currentWalkthroughStep;
-        visualTourFallbackTimerRef.current = window.setTimeout(() => {
-          if (pendingVisualTourStepRef.current?.id === stepSnapshot.id) {
-            startTourNow(stepSnapshot);
-          }
-        }, 2600);
-      } else {
-        startTourNow(currentWalkthroughStep);
-      }
+      }, 5000);
       return;
     }
 
@@ -972,9 +957,7 @@ export default function VisualCommenter({
       type: "SC_WALKTHROUGH_FOCUS",
       selector: currentWalkthroughStep.selector,
       title: `${currentWalkthroughStep.order}. ${currentWalkthroughStep.title}`,
-      cueSelector: startWithFirstCue ? firstCue?.selector : undefined,
-      cueLabel: startWithFirstCue ? firstCue?.label : undefined,
-      openSubmenu: startWithFirstCue ? Boolean(firstCue?.openSubmenu) : false,
+      openSubmenu: false,
     });
 
     const audio = walkthroughAudioRef.current;
@@ -1020,6 +1003,7 @@ export default function VisualCommenter({
     }
     const cues = currentWalkthroughStep.cues ?? [];
     if (cues.length === 0 || walkthroughAudioDuration <= 0.2) return;
+    if (walkthroughAudioTime < 0.85 && !cues.some((c) => c.openSubmenu)) return;
 
     const ratio = (walkthroughAudioTime + 0.12) / walkthroughAudioDuration;
     let nextIdx = -1;
@@ -1089,7 +1073,7 @@ export default function VisualCommenter({
   }, [iframeLoaded, postToIframe]);
 
   const handleGenerateWalkthrough = useCallback(
-    async (enableAfterGenerate = false) => {
+    async (enableAfterGenerate = true) => {
       setWalkthroughGenerating(true);
       setWalkthroughError(null);
       setWalkthroughNotice(null);
